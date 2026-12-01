@@ -275,7 +275,8 @@ public class GridModel : IPrototype<GridModel>
             }
 
             var occupiedCells = new List<GridPosition>(offsets.Count);
-            using IPositionIterator positions = new ShipPositionIterator(offsets, new GridPosition(placement.X, placement.Y));
+            using var positions = new PositionIterator(offsets.Select(offset =>
+                new GridPosition(placement.X + offset.X, placement.Y + offset.Y)).ToArray());
             while (positions.MoveNext())
             {
                 var position = positions.Current;
@@ -478,7 +479,7 @@ public class GridModel : IPrototype<GridModel>
             }
         }
 
-        using IPositionIterator positions = new PositionSetIterator(uniquePositions);
+        using var positions = new PositionIterator(uniquePositions.ToArray());
         while (positions.MoveNext())
         {
             var position = positions.Current;
@@ -581,7 +582,10 @@ public class GridModel : IPrototype<GridModel>
     public CellState[] ToFlatArray()
     {
         var cells = new CellState[Size * Size];
-        using IPositionIterator positions = new BoardPositionIterator(_cells);
+        using var positions = new PositionIterator(
+            Enumerable.Range(0, _cells.Length)
+                .Select(index => new GridPosition(index % _cells.GetLength(0), index / _cells.GetLength(0)))
+                .ToArray());
         while (positions.MoveNext())
         {
             var position = positions.Current;
