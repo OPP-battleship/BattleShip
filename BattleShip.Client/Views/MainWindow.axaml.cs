@@ -7,7 +7,7 @@ using BattleShip.Shared;
 
 namespace BattleShip.Client.Views;
 
-public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandReceiver
+public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandReceiver, IConsoleCommandExecutor
 {
     private const string ServerUrl = "http://localhost:5058";
 
@@ -16,6 +16,8 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
     private readonly IGameEventObserver _gameEventObserver;
     private readonly ControlsPanel _controlsPanel;
     private readonly ShipPanel _shipPanel;
+    private readonly ConsoleCommandInterpreter _consoleCommandInterpreter = new();
+    private ConsoleWindow? _consoleWindow;
 
     private BoardPanel? _yourBoard;
     private BoardPanel? _enemyBoard;
@@ -51,7 +53,61 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
             new ExceptionHandlingGameEventObserverDecorator(
                 new LoggingGameEventObserverDecorator(this)));
         _gameFacade.Subscribe(_gameEventObserver);
-        Closed += (_, _) => _gameFacade.Unsubscribe(_gameEventObserver);
+        Closed += (_, _) =>
+        {
+            _gameFacade.Unsubscribe(_gameEventObserver);
+            _consoleWindow?.Close();
+        };
+    }
+
+    private void OnOpenConsoleClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_consoleWindow is { IsVisible: true })
+        {
+            _consoleWindow.Activate();
+            return;
+        }
+
+        var consoleWindow = new ConsoleWindow();
+        consoleWindow.CommandSubmitted += OnConsoleCommandSubmitted;
+        consoleWindow.Closed += (_, _) =>
+        {
+            consoleWindow.CommandSubmitted -= OnConsoleCommandSubmitted;
+            if (ReferenceEquals(_consoleWindow, consoleWindow))
+            {
+                _consoleWindow = null;
+            }
+        };
+        _consoleWindow = consoleWindow;
+        consoleWindow.Show(this);
+    }
+
+    private void OnConsoleCommandSubmitted(string input)
+    {
+        if (_consoleWindow is null)
+        {
+            return;
+        }
+
+        _consoleWindow.WriteLine($"> {input}");
+        if (!_consoleCommandInterpreter.TryInterpret(input, out var expression, out var errorMessage))
+        {
+            _consoleWindow.WriteLine(errorMessage ?? "Invalid command.");
+            return;
+        }
+
+        if (expression is null)
+        {
+            return;
+        }
+
+        if (expression is ExitExpression)
+        {
+            _consoleWindow.Close();
+            return;
+        }
+
+        _consoleWindow.WriteLine(expression.Interpret(this) ?? "Command completed.");
     }
 
     private async void OnFindMatchClicked(object? sender, RoutedEventArgs e)
@@ -240,27 +296,60 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         }
 
         var placement = new ShipPlacement(x, y, _shipPanel.SelectedShipType, _shipPanel.SelectedOrientation);
-        var command = new PlaceShipCommand(this, placement);
-
-        if (!_placementCommands.TryExecute(command, out var failureMessage))
+        var failureMessage = TryPlaceShip(placement);
+        if (failureMessage is not null)
         {
-            PlacementStatusText.Text = failureMessage ?? "That ship does not fit there. Check the board edges, obstacles, and spacing.";
-            return;
+            PlacementStatusText.Text = failureMessage;
         }
-
-        _shipPanel.SetUndoEnabled(_placementCommands.CanUndo);
     }
 
     private void OnUndoRequested()
     {
-        if (!_placementCommands.TryUndo(out var failureMessage))
+        var failureMessage = TryUndoPlacement();
+        if (failureMessage is not null)
         {
-            PlacementStatusText.Text = failureMessage ?? "Nothing to undo.";
-            return;
+            PlacementStatusText.Text = failureMessage;
+        }
+    }
+
+    private string? TryPlaceShip(ShipPlacement placement)
+    {
+        if (_placementBoard is null || !_shipPanel.CanPlaceShip(placement.Type))
+        {
+            return "Ship placement is not available right now.";
+        }
+
+        var command = new PlaceShipCommand(this, placement);
+        if (!_placementCommands.TryExecute(command, out var failureMessage))
+        {
+            return failureMessage ?? "That ship does not fit there. Check the board edges, obstacles, and spacing.";
         }
 
         _shipPanel.SetUndoEnabled(_placementCommands.CanUndo);
+        return $"Placed {ShipCatalogue.GetDisplayName(placement.Type)} at ({placement.X}, {placement.Y}).";
     }
+
+    private string? TryUndoPlacement()
+    {
+        if (!_shipPanel.CanUndo)
+        {
+            return _placementCommands.CanUndo
+                ? "Cannot undo after the fleet has been submitted."
+                : "Nothing to undo.";
+        }
+
+        if (!_placementCommands.TryUndo(out var failureMessage))
+        {
+            return failureMessage ?? "Nothing to undo.";
+        }
+
+        _shipPanel.SetUndoEnabled(_placementCommands.CanUndo);
+        return "Undid the last ship placement.";
+    }
+
+    string? IConsoleCommandExecutor.PlaceShip(ShipPlacement placement) => TryPlaceShip(placement);
+
+    string? IConsoleCommandExecutor.UndoPlacement() => TryUndoPlacement();
 
     private async void OnReadyRequested()
     {

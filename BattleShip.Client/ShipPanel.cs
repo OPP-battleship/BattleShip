@@ -61,6 +61,8 @@ internal sealed class ShipPanel : Panel
 
     public bool HasCompleteFleet => PointsRemaining == 0;
 
+    public bool CanUndo => _undoEnabled && !_isReady;
+
     public bool CanPlaceShip(ShipType type) =>
         !_isReady && Enum.IsDefined(type) && ShipCatalogue.Create(type).PointCost <= PointsRemaining;
 

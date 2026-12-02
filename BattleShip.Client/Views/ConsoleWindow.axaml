@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+		xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+		x:Class="BattleShip.Client.Views.ConsoleWindow"
+		Title="BattleShip Command Console"
+		Width="560"
+		Height="420"
+		MinWidth="420"
+		MinHeight="300">
+	<Grid RowDefinitions="*,Auto" Margin="12">
+		<ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+			<TextBox Name="OutputTextBox"
+					 AcceptsReturn="True"
+					 IsReadOnly="True"
+					 TextWrapping="Wrap" />
+		</ScrollViewer>
+		<Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+			<TextBox Name="CommandTextBox"
+					 Grid.Column="0"
+					   Watermark="place ShipType X Y Orientation" />
+			<Button Grid.Column="1"
+					Content="Run"
+					MinWidth="72"
+					Margin="8,0,0,0"
+					Click="OnRunClicked" />
+		</Grid>
+	</Grid>
+</Window>

@@ -7,8 +7,12 @@ public sealed class Level1Factory : LevelFactory
     public override IReadOnlyList<Obstacle> GetObstacles(BoardLayout boardLayout) =>
         PlaceObstacles(
             boardLayout,
-            position => new SmallObstacle(position),
-            position => new SmallObstacle(position),
+            position => new CompositeObstacle(
+                position,
+                [
+                    new SmallObstacle(position),
+                    new SmallObstacle(new GridPosition(position.X + 1, position.Y))
+                ]),
             position => new SmallObstacle(position),
             position => new SmallObstacle(position),
             position => new WideObstacle(position, (WideObstacleOrientation)Random.Shared.Next(2)));

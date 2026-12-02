@@ -49,5 +49,12 @@
                                 <TextBlock Name="SaveStatusText" Text="" HorizontalAlignment="Center" Opacity="0.7"/>
                         </StackPanel>
                 </Grid>
+
+                <Button Name="OpenConsoleButton"
+                        Content="Open Console"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        Margin="12"
+                        Click="OnOpenConsoleClicked" />
         </Grid>
 </Window>
