@@ -31,6 +31,9 @@ public sealed class UiThreadGameEventObserverDecorator(IGameEventObserver inner)
     public override void OnOpponentDisconnected(OpponentDisconnectedMessage message) =>
         Dispatch(() => base.OnOpponentDisconnected(message));
 
+    public override void OnGameOver(GameOverMessage message) =>
+        Dispatch(() => base.OnGameOver(message));
+
     private static void Dispatch(Action notification)
     {
         if (Dispatcher.UIThread.CheckAccess())

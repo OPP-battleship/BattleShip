@@ -49,12 +49,20 @@
                                 <TextBlock Name="SaveStatusText" Text="" HorizontalAlignment="Center" Opacity="0.7"/>
                         </StackPanel>
                 </Grid>
-
                 <Button Name="OpenConsoleButton"
                         Content="Open Console"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Top"
                         Margin="12"
                         Click="OnOpenConsoleClicked" />
+
+                <!--GAME OVER OVERLAY-->
+                <Border Name="GameOverPanel" IsVisible="False" Background="#CC000000"
+                        VerticalAlignment="Center" HorizontalAlignment="Center" Padding="40,24" CornerRadius="8">
+                        <StackPanel Spacing="16" Width="260">
+                                <TextBlock Name="GameOverText" FontSize="28" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                <Button Name="FindNewMatchButton" Content="Find New Opponent" Click="OnFindMatchClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="0,10"/>
+                        </StackPanel>
+                </Border>
         </Grid>
 </Window>

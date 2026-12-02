@@ -111,6 +111,15 @@ public sealed class SessionManager
     public bool TryGetSession(string connectionId, out GameSession? session) =>
         SessionsByConnection.TryGetValue(connectionId, out session);
 
+    public void EndSession(GameSession session)
+    {
+        lock (_matchmakingLock)
+        {
+            SessionsByConnection.TryRemove(session.PlayerAConnectionId, out _);
+            SessionsByConnection.TryRemove(session.PlayerBConnectionId, out _);
+        }
+    }
+
     public bool TryRemoveSession(string connectionId, out GameSession? session)
     {
         lock (_matchmakingLock)

@@ -40,3 +40,4 @@ public record ShipMovedMessage(
     GridPosition[]? SubmarineCells = null);
 
 public record OpponentDisconnectedMessage(string SessionId);
+public record GameOverMessage(string SessionId, bool YouWon);

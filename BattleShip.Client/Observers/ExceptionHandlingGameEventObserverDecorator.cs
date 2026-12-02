@@ -41,6 +41,9 @@ public sealed class ExceptionHandlingGameEventObserverDecorator : GameEventObser
     public override void OnOpponentDisconnected(OpponentDisconnectedMessage message) =>
         Execute(nameof(OnOpponentDisconnected), () => base.OnOpponentDisconnected(message));
 
+    public override void OnGameOver(GameOverMessage message) =>
+        Execute(nameof(OnGameOver), () => base.OnGameOver(message));
+
     private void Execute(string eventName, Action action)
     {
         try

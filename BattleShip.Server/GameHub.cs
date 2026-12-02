@@ -149,6 +149,16 @@ public class GameHub : Hub
                 .SendAsync("ShotResult", new ShotResultMessage(Context.ConnectionId, outcome.X, outcome.Y, outcome.IsHit, outcome.IsObstacle,
                     IsYourTurnNext: isLastOutcome && !shooterKeepsTurn, AvailableShotStrategies: defenderStrategies));
         }
+
+        if (session.IsGameOver)
+        {
+            var winnerId = session.WinnerConnectionId;
+            SessionManager.Instance.EndSession(session);
+            await Clients.Client(Context.ConnectionId)
+                .SendAsync("GameOver", new GameOverMessage(session.SessionId, winnerId == Context.ConnectionId));
+            await Clients.Client(opponentId)
+                .SendAsync("GameOver", new GameOverMessage(session.SessionId, winnerId == opponentId));
+        }
     }
 
     public async Task<bool> MoveShip(MoveShipRequest request)

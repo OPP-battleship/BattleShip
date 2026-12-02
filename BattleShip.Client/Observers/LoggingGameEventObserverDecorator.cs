@@ -61,6 +61,12 @@ public sealed class LoggingGameEventObserverDecorator : GameEventObserverDecorat
         base.OnOpponentDisconnected(message);
     }
 
+    public override void OnGameOver(GameOverMessage message)
+    {
+        Write($"Game over for session {message.SessionId}; you won: {message.YouWon}.");
+        base.OnGameOver(message);
+    }
+
     private void Write(string message) =>
         _writeLog($"[{DateTimeOffset.Now:O}] {message}");
 }

@@ -217,6 +217,9 @@ public class GridModel : IPrototype<GridModel>
 
     public CellState GetCell(int x, int y) => _cells[x, y];
 
+    public bool AreAllShipsSunk =>
+        _placedShips.Count > 0 && _placedShips.All(ship => ship.RemainingCells <= 0);
+
     public bool HasShip(ShipType type) =>
         _placedShips.Any(placedShip => placedShip.Ship.Type == type);
 

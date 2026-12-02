@@ -19,6 +19,29 @@ public class GameSession : IPrototype<GameSession>
     private bool _playerAReady;
     private bool _playerBReady;
     private bool _isGameStarted;
+    private string? _winnerConnectionId;
+
+    public bool IsGameOver
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _winnerConnectionId is not null;
+            }
+        }
+    }
+
+    public string? WinnerConnectionId
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _winnerConnectionId;
+            }
+        }
+    }
 
     public GameSession(string playerA, string playerB, LevelFactory levelFactory)
     {
@@ -154,19 +177,116 @@ public class GameSession : IPrototype<GameSession>
     internal bool TryFireShotPattern(string shooterConnectionId, FireShotRequest request, out IReadOnlyList<ShotOutcome> outcomes)
     {
         outcomes = [];
-        if (request is null) return false;
+        var results = new List<ShotOutcome>();
 
-        var action = new FireShotAction(request);
-        if (!action.Execute(this, shooterConnectionId)) return false;
+        lock (_lock)
+        {
+            if (!_isGameStarted || _winnerConnectionId is not null) return false;
+            if (shooterConnectionId != CurrentTurnConnectionId) return false;
+            if (request is null ||
+                !Enum.IsDefined(request.Strategy) ||
+                !Enum.IsDefined(request.LineOrientation) ||
+                !GridModel.IsInsideBounds(request.OriginX, request.OriginY))
+            {
+                return false;
+            }
 
-        outcomes = action.Outcomes;
-        return true;
+            var shooterGrid = GridOf(shooterConnectionId);
+            if (!shooterGrid.GetAvailableShotStrategies().Contains(request.Strategy))
+            {
+                return false;
+            }
+
+            bool shotAreaUpActive = shooterGrid.HasShotAreaUp;
+            bool freeShotActive = shooterGrid.HasFreeShot;
+            IShotStrategy strategy = ShotStrategyFactory.Create(request.Strategy, request.LineOrientation);
+            if (shotAreaUpActive)
+            {
+                strategy = new ShotAreaUpShotStrategyAdapter(strategy);
+            }
+
+            var targets = strategy
+                .GetTargets(request.OriginX, request.OriginY);
+            if (targets.Count == 0) return false;
+
+            var defenderId = OpponentOf(shooterConnectionId);
+            var defenderGrid = GridOf(defenderId);
+
+            var seenTargets = new HashSet<ShotTarget>();
+            foreach (var target in targets)
+            {
+                if (!seenTargets.Add(target))
+                {
+                    continue;
+                }
+
+                if (!GridModel.IsInsideBounds(target.X, target.Y))
+                {
+                    continue;
+                }
+
+                var cellState = defenderGrid.GetCell(target.X, target.Y);
+                bool isHit = cellState == CellState.Ship;
+                bool isObstacle = cellState == CellState.Obstacle;
+                if (!defenderGrid.TryMarkFired(target.X, target.Y, out var powerUp))
+                {
+                    continue;
+                }
+
+                PowerUpType? collectedPowerUp = null;
+                if (powerUp is not null)
+                {
+                    new PowerUpAdapter(powerUp).ApplyTo(shooterGrid);
+                    collectedPowerUp = powerUp.GetPowerUpType();
+                }
+
+                results.Add(new ShotOutcome(target.X, target.Y, isHit, isObstacle, collectedPowerUp));
+            }
+
+            if (results.Count == 0) return false;
+
+            if (shotAreaUpActive)
+            {
+                shooterGrid.TryConsumeShotAreaUp();
+            }
+
+            if (freeShotActive)
+            {
+                shooterGrid.TryConsumeFreeShot();
+            }
+
+            if (defenderGrid.AreAllShipsSunk)
+            {
+                _winnerConnectionId = shooterConnectionId;
+            }
+
+            CurrentTurnConnectionId = shooterGrid.TryConsumeExtraTurn()
+                ? shooterConnectionId
+                : defenderId;
+            outcomes = results;
+            return true;
+        }
     }
 
     internal bool TryMoveShip(string movingConnectionId, MoveShipRequest request)
     {
-        GameAction action = new MoveShipAction(request);
-        return action.Execute(this, movingConnectionId);
+        ArgumentNullException.ThrowIfNull(request);
+
+        lock (_lock)
+        {
+            if (!_isGameStarted ||
+                _winnerConnectionId is not null ||
+                movingConnectionId != CurrentTurnConnectionId ||
+                (movingConnectionId != PlayerAConnectionId && movingConnectionId != PlayerBConnectionId) ||
+                !GridOf(movingConnectionId).TryMoveShip(
+                    request.FromX, request.FromY, request.DeltaX, request.DeltaY))
+            {
+                return false;
+            }
+
+            CurrentTurnConnectionId = OpponentOf(movingConnectionId);
+            return true;
+        }
     }
 
     internal bool TrySubmitShipPlacement(string connectionId, IReadOnlyList<ShipPlacement>? placements, out bool gameStarted)

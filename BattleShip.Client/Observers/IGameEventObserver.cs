@@ -20,4 +20,6 @@ public interface IGameEventObserver
     void OnShipMoved(ShipMovedMessage message);
 
     void OnOpponentDisconnected(OpponentDisconnectedMessage message);
+
+    void OnGameOver(GameOverMessage message);
 }

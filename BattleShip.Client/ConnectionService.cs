@@ -15,6 +15,8 @@ public class ConnectionService
 
     public string? MyConnectionId => _connection?.ConnectionId;
 
+    public bool IsConnected => _connection?.State == HubConnectionState.Connected;
+
     public void Subscribe(IGameEventObserver observer)
     {
         ArgumentNullException.ThrowIfNull(observer);
@@ -59,6 +61,8 @@ public class ConnectionService
             Notify(observer => observer.OnShipMoved(message)));
         _connection.On<OpponentDisconnectedMessage>("OpponentDisconnected", message =>
             Notify(observer => observer.OnOpponentDisconnected(message)));
+        _connection.On<GameOverMessage>("GameOver", message =>
+            Notify(observer => observer.OnGameOver(message)));
 
         await _connection.StartAsync();
     }

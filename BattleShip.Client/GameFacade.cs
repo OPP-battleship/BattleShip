@@ -18,6 +18,8 @@ public sealed class GameFacade
 
     public string? MyConnectionId => _connectionService.MyConnectionId;
 
+    public bool IsConnected => _connectionService.IsConnected;
+
     public void Subscribe(IGameEventObserver observer) => _connectionService.Subscribe(observer);
 
     public void Unsubscribe(IGameEventObserver observer) => _connectionService.Unsubscribe(observer);

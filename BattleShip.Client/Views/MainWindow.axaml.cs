@@ -3,11 +3,12 @@ using Avalonia.Interactivity;
 using System;
 using System.Collections.Generic;
 using BattleShip.Client.Observers;
+using BattleShip.Client.States;
 using BattleShip.Shared;
 
 namespace BattleShip.Client.Views;
 
-public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandReceiver, IConsoleCommandExecutor
+public partial class MainWindow : Window, IGameEventObserver, IGameScreen, IPlacementCommandReceiver, IConsoleCommandExecutor
 {
     private const string ServerUrl = "http://localhost:5058";
 
@@ -18,6 +19,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
     private readonly ShipPanel _shipPanel;
     private readonly ConsoleCommandInterpreter _consoleCommandInterpreter = new();
     private ConsoleWindow? _consoleWindow;
+    private readonly GameStateContext _gameState;
 
     private BoardPanel? _yourBoard;
     private BoardPanel? _enemyBoard;
@@ -48,6 +50,8 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         _shipPanel.ReadyRequested += OnReadyRequested;
         _shipPanel.UndoRequested += OnUndoRequested;
         ShipSelectionGrid.Children.Add(_shipPanel);
+
+        _gameState = new GameStateContext(this);
 
         _gameEventObserver = new UiThreadGameEventObserverDecorator(
             new ExceptionHandlingGameEventObserverDecorator(
@@ -112,12 +116,22 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
     private async void OnFindMatchClicked(object? sender, RoutedEventArgs e)
     {
+        if (!_gameState.State.CanSearchForMatch)
+        {
+            return;
+        }
+
+        _gameState.RequestSearch();
         FindMatchButton.IsEnabled = false;
         StatusText.Text = "Connecting...";
 
         try
         {
-            await _gameFacade.ConnectAsync(ServerUrl);
+            if (!_gameFacade.IsConnected)
+            {
+                await _gameFacade.ConnectAsync(ServerUrl);
+            }
+
             _myConnectionId = _gameFacade.MyConnectionId;
 
             StatusText.Text = "Searching for an opponent...";
@@ -130,7 +144,23 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         }
     }
 
-    public void OnPlacementStarted(PlacementStartedMessage msg)
+    public void OnPlacementStarted(PlacementStartedMessage msg) => _gameState.OnPlacementStarted(msg);
+
+    public void OnPlacementCompleted(PlacementCompletedMessage msg) => _gameState.OnPlacementCompleted(msg);
+
+    public void OnGameStarted(GameStartedMessage msg) => _gameState.OnGameStarted(msg);
+
+    public void OnGameResumed(GameResumedMessage msg) => _gameState.OnGameResumed(msg);
+
+    public void OnShotResult(ShotResultMessage msg) => _gameState.OnShotResult(msg);
+
+    public void OnShipMoved(ShipMovedMessage msg) => _gameState.OnShipMoved(msg);
+
+    public void OnGameOver(GameOverMessage msg) => _gameState.OnGameOver(msg);
+
+    public void OnOpponentDisconnected(OpponentDisconnectedMessage msg) => _gameState.OnOpponentDisconnected(msg);
+
+    public void ShowPlacement(PlacementStartedMessage msg)
     {
         _sessionId = msg.SessionId;
         _placementBoardState = (CellState[])msg.Board.Clone();
@@ -146,7 +176,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         PlacementStatusText.Text = $"Select ships and click their starting cell. Spend all {ShipCatalogue.PointBudget} points. Ships cannot touch.";
     }
 
-    public void OnPlacementCompleted(PlacementCompletedMessage msg)
+    public void ApplyPlacementCompleted(PlacementCompletedMessage msg)
     {
         if (msg.SessionId != _sessionId || _placementBoardState is null)
         {
@@ -158,8 +188,9 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         PlacementStatusText.Text = "Ships placed. Power-ups have appeared. Waiting for your opponent...";
     }
 
-    public void OnGameStarted(GameStartedMessage msg)
+    public void ShowGame(GameStartedMessage msg)
     {
+        _sessionId = msg.SessionId;
         _latestPowerUpNotice = null;
         _isMoveMode = false;
         _moveOrigin = null;
@@ -176,7 +207,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         UpdateTurnText();
     }
 
-    public void OnGameResumed(GameResumedMessage msg)
+    public void ShowResumedGame(GameResumedMessage msg)
     {
         _isMoveMode = false;
         _moveOrigin = null;
@@ -214,7 +245,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         UpdateTurnText();
     }
 
-    public void OnShotResult(ShotResultMessage msg)
+    public void ApplyShotResult(ShotResultMessage msg)
     {
         _controlsPanel.SetAvailableShotStrategies(msg.AvailableShotStrategies);
         bool iShotThis = msg.ShooterConnectionId == _myConnectionId;
@@ -246,7 +277,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         UpdateTurnText();
     }
 
-    public void OnShipMoved(ShipMovedMessage msg)
+    public void ApplyShipMoved(ShipMovedMessage msg)
     {
         if (msg.YourBoard is { } board)
         {
@@ -266,13 +297,25 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         UpdateTurnText();
     }
 
-    public void OnOpponentDisconnected(OpponentDisconnectedMessage msg)
+    public void ShowGameOver(bool youWon)
     {
-        StatusText.Text = "Opponent disconnected.";
+        _isMyTurn = false;
+        CancelMoveMode();
+        _controlsPanel.SetMoveButton(false, false, false);
+        TurnText.Text = "Game over";
+        GameOverText.Text = youWon ? "You won!" : "You lost";
+        GameOverPanel.IsVisible = true;
+    }
+
+    public void ShowSearching(string? status)
+    {
+        StatusText.Text = status ?? string.Empty;
+        GameOverPanel.IsVisible = false;
         PlacementPanel.IsVisible = false;
         GamePanel.IsVisible = false;
         MenuPanel.IsVisible = true;
         FindMatchButton.IsEnabled = true;
+        _isMyTurn = false;
         _sessionId = null;
         MoveHintText.IsVisible = false;
         _hasSubmarine = false;
@@ -290,7 +333,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
     private void OnPlacementCellClicked(int x, int y)
     {
-        if (_placementBoard is null || !_shipPanel.CanPlaceSelectedShip)
+        if (!_gameState.State.CanPlaceShips || _placementBoard is null || !_shipPanel.CanPlaceSelectedShip)
         {
             return;
         }
@@ -353,7 +396,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
     private async void OnReadyRequested()
     {
-        if (!_shipPanel.HasCompleteFleet || string.IsNullOrEmpty(_sessionId))
+        if (!_gameState.State.CanPlaceShips || !_shipPanel.HasCompleteFleet || string.IsNullOrEmpty(_sessionId))
         {
             return;
         }
@@ -449,7 +492,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
     }
     private async void OnEnemyCellClicked(int x, int y)
     {
-        if (!_isMyTurn || _isMoveMode || _movePending) return;
+        if (!_gameState.State.CanPlay || !_isMyTurn || _isMoveMode || _movePending) return;
 
         var lineOrientation = _controlsPanel.LineOrientationSelectedIndex == 1
             ? ShotOrientation.Vertical
@@ -459,7 +502,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
     private void OnMoveRequested()
     {
-        if (!_hasSubmarine || !_isMyTurn || _movePending)
+        if (!_gameState.State.CanPlay || !_hasSubmarine || !_isMyTurn || _movePending)
         {
             return;
         }
@@ -476,7 +519,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
     private async void OnYourCellClicked(int x, int y)
     {
-        if (!_isMyTurn || !_isMoveMode || _movePending)
+        if (!_gameState.State.CanPlay || !_isMyTurn || !_isMoveMode || _movePending)
         {
             return;
         }

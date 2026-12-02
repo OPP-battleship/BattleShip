@@ -30,4 +30,7 @@ public abstract class GameEventObserverDecorator(IGameEventObserver inner) : IGa
 
     public virtual void OnOpponentDisconnected(OpponentDisconnectedMessage message) =>
         Inner.OnOpponentDisconnected(message);
+
+    public virtual void OnGameOver(GameOverMessage message) =>
+        Inner.OnGameOver(message);
 }
