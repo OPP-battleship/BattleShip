@@ -215,6 +215,9 @@ public class GridModel : IPrototype<GridModel>
 
     public static bool IsInsideBounds(int x, int y) => x >= 0 && x < Size && y >= 0 && y < Size;
 
+    public static bool IsValidMoveRequest(int fromX, int fromY, int deltaX, int deltaY) =>
+        IsInsideBounds(fromX, fromY) && (deltaX == 0) != (deltaY == 0);
+
     public CellState GetCell(int x, int y) => _cells[x, y];
 
     public bool AreAllShipsSunk =>
@@ -328,9 +331,7 @@ public class GridModel : IPrototype<GridModel>
 
     public bool TryMoveShip(int fromX, int fromY, int deltaX, int deltaY)
     {
-        if (!IsInsideBounds(fromX, fromY) ||
-            (deltaX == 0 && deltaY == 0) ||
-            (deltaX != 0 && deltaY != 0))
+        if (!IsValidMoveRequest(fromX, fromY, deltaX, deltaY))
         {
             return false;
         }
