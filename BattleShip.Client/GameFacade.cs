@@ -39,6 +39,10 @@ public sealed class GameFacade
 
     public Task<string> SaveGameAsync() => _connectionService.SaveGameAsync();
 
+    public Task<SavedGameInfo[]> ListSavedGamesAsync() => _connectionService.ListSavedGamesAsync();
+
+    public Task LoadSavedGameAsync(string fileName) => _connectionService.LoadSavedGameAsync(fileName);
+
     public bool TryValidateShipPlacement(
         CellState[]? board,
         IReadOnlyList<ShipPlacement> currentPlacements,

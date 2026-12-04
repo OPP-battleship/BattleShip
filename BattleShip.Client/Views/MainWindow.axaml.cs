@@ -2,6 +2,8 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using BattleShip.Client.Observers;
 using BattleShip.Client.States;
 using BattleShip.Shared;
@@ -51,6 +53,7 @@ public partial class MainWindow : Window, IGameEventObserver, IGameScreen, IPlac
         _shipPanel.UndoRequested += OnUndoRequested;
         ShipSelectionGrid.Children.Add(_shipPanel);
 
+        SavedGamesPanel.IsVisible = App.IsDebugMode;
         _gameState = new GameStateContext(this);
 
         _gameEventObserver = new UiThreadGameEventObserverDecorator(
@@ -127,12 +130,7 @@ public partial class MainWindow : Window, IGameEventObserver, IGameScreen, IPlac
 
         try
         {
-            if (!_gameFacade.IsConnected)
-            {
-                await _gameFacade.ConnectAsync(ServerUrl);
-            }
-
-            _myConnectionId = _gameFacade.MyConnectionId;
+            await EnsureConnectedAsync();
 
             StatusText.Text = "Searching for an opponent...";
             await _gameFacade.FindMatchAsync();
@@ -142,6 +140,76 @@ public partial class MainWindow : Window, IGameEventObserver, IGameScreen, IPlac
             StatusText.Text = $"Connection failed: {ex.Message}";
             FindMatchButton.IsEnabled = true;
         }
+    }
+
+    private async Task EnsureConnectedAsync()
+    {
+        if (!_gameFacade.IsConnected)
+        {
+            await _gameFacade.ConnectAsync(ServerUrl);
+        }
+
+        _myConnectionId = _gameFacade.MyConnectionId;
+    }
+
+    private async void OnRefreshSavesClicked(object? sender, RoutedEventArgs e) => await RefreshSavedGamesAsync();
+
+    private async Task RefreshSavedGamesAsync()
+    {
+        RefreshSavesButton.IsEnabled = false;
+        try
+        {
+            await EnsureConnectedAsync();
+            var saves = await _gameFacade.ListSavedGamesAsync();
+            SavedGamesList.ItemsSource = saves.Select(save => new SavedGameListItem(save)).ToList();
+            StatusText.Text = saves.Length == 0 ? "No saved games yet." : $"{saves.Length} saved game(s).";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not list saved games: {ex.Message}";
+        }
+        finally
+        {
+            RefreshSavesButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnLoadSaveClicked(object? sender, RoutedEventArgs e)
+    {
+        if (!_gameState.State.CanSearchForMatch)
+        {
+            return;
+        }
+
+        if (SavedGamesList.SelectedItem is not SavedGameListItem selected)
+        {
+            StatusText.Text = "Select a saved game first.";
+            return;
+        }
+
+        _gameState.RequestSearch();
+        FindMatchButton.IsEnabled = false;
+        LoadSaveButton.IsEnabled = false;
+        StatusText.Text = "Connecting...";
+
+        try
+        {
+            await EnsureConnectedAsync();
+            StatusText.Text = $"Waiting for a second debug player to load {selected.Info.FileName}...";
+            await _gameFacade.LoadSavedGameAsync(selected.Info.FileName);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Could not load the saved game: {ex.Message}";
+            FindMatchButton.IsEnabled = true;
+            LoadSaveButton.IsEnabled = true;
+        }
+    }
+
+    private sealed record SavedGameListItem(SavedGameInfo Info)
+    {
+        public override string ToString() =>
+            $"{Info.SavedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}  ·  {Info.LevelId}  ·  {Info.SizeBytes / 1024.0:0.0} KB";
     }
 
     public void OnPlacementStarted(PlacementStartedMessage msg) => _gameState.OnPlacementStarted(msg);
@@ -315,6 +383,8 @@ public partial class MainWindow : Window, IGameEventObserver, IGameScreen, IPlac
         GamePanel.IsVisible = false;
         MenuPanel.IsVisible = true;
         FindMatchButton.IsEnabled = true;
+        LoadSaveButton.IsEnabled = true;
+        SavedGamesPanel.IsVisible = App.IsDebugMode;
         _isMyTurn = false;
         _sessionId = null;
         MoveHintText.IsVisible = false;

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using BattleShip.Server.SavedGames;
 using BattleShip.Shared;
 
 namespace BattleShip.Server;
@@ -14,6 +15,7 @@ public sealed class SessionManager
     private readonly HashSet<string> ConnectedConnectionIds = [];
     private readonly object _matchmakingLock = new();
     private string? _pendingDebugConnectionId;
+    private ISavedGame? _pendingDebugSave;
 
     public SessionPrototypeRegistry Prototypes { get; } = new();
 
@@ -76,8 +78,15 @@ public sealed class SessionManager
         }
     }
 
-    public GameSession? TryStartDebugSession(string connectionId, GameSessionSnapshot snapshot)
+    /// <summary>
+    /// Pairs two debug clients on a saved game. The first client's choice of save is used.
+    /// The snapshot is requested only once both players are present, so the virtual proxy
+    /// does not read the file while the first player waits.
+    /// </summary>
+    public GameSession? TryStartDebugSession(string connectionId, ISavedGame savedGame)
     {
+        ArgumentNullException.ThrowIfNull(savedGame);
+
         lock (_matchmakingLock)
         {
             if (SessionsByConnection.ContainsKey(connectionId))
@@ -90,12 +99,16 @@ public sealed class SessionManager
                 !ConnectedConnectionIds.Contains(_pendingDebugConnectionId))
             {
                 _pendingDebugConnectionId = connectionId;
+                _pendingDebugSave = savedGame;
                 return null;
             }
 
             var playerA = _pendingDebugConnectionId;
+            var chosenSave = _pendingDebugSave ?? savedGame;
             _pendingDebugConnectionId = null;
+            _pendingDebugSave = null;
 
+            var snapshot = chosenSave.GetSnapshot();
             Prototypes.Register(DebugPrototypeKey, GameSession.FromSnapshot(snapshot, playerA, connectionId));
             if (!Prototypes.TrySpawn(DebugPrototypeKey, out var session) || session is null)
             {
@@ -130,6 +143,7 @@ public sealed class SessionManager
             if (_pendingDebugConnectionId == connectionId)
             {
                 _pendingDebugConnectionId = null;
+                _pendingDebugSave = null;
             }
 
             if (!SessionsByConnection.TryRemove(connectionId, out session))            {

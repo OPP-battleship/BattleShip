@@ -97,6 +97,18 @@ public class ConnectionService
         return _connection.InvokeAsync<string>("SaveGame");
     }
 
+    public Task<SavedGameInfo[]> ListSavedGamesAsync()
+    {
+        if (_connection is null) throw new InvalidOperationException("Not connected yet.");
+        return _connection.InvokeAsync<SavedGameInfo[]>("ListSavedGames");
+    }
+
+    public Task LoadSavedGameAsync(string fileName)
+    {
+        if (_connection is null) throw new InvalidOperationException("Not connected yet.");
+        return _connection.InvokeAsync("LoadSavedGame", fileName);
+    }
+
     private void Notify(Action<IGameEventObserver> notification)
     {
         IGameEventObserver[] observers;

@@ -1,9 +1,11 @@
-﻿using BattleShip.Shared;
+﻿using System.Text.Json;
+using BattleShip.Server.SavedGames;
+using BattleShip.Shared;
 using Microsoft.AspNetCore.SignalR;
 
 namespace BattleShip.Server;
 
-public class GameHub : Hub
+public class GameHub(GameSnapshotStore saves) : Hub
 {
     public override async Task OnConnectedAsync()
     {
@@ -47,13 +49,51 @@ public class GameHub : Hub
 
     private async Task StartDebugSessionAsync()
     {
-        var snapshot = await GameSnapshotStore.LoadLatestAsync();
-        if (snapshot is null)
+        var latest = ReadSaves(saves.Latest);
+        if (latest is null)
         {
             throw new HubException("No saved game found in the saves folder.");
         }
 
-        var session = SessionManager.Instance.TryStartDebugSession(Context.ConnectionId, snapshot);
+        await StartDebugSessionAsync(latest);
+    }
+
+    /// <summary>Debug clients list the saves; the virtual proxy means no file content is read here.</summary>
+    public SavedGameInfo[] ListSavedGames()
+    {
+        RequireDebugConnection();
+        return ReadSaves(() => saves.List().Select(save => save.Info).ToArray());
+    }
+
+    /// <summary>Starts a debug session from the chosen save once a second debug client joins.</summary>
+    public async Task LoadSavedGame(string fileName)
+    {
+        RequireDebugConnection();
+
+        ISavedGame savedGame;
+        try
+        {
+            savedGame = saves.Open(fileName);
+        }
+        catch (Exception ex) when (ex is ArgumentException or FileNotFoundException)
+        {
+            throw new HubException(ex.Message);
+        }
+
+        await StartDebugSessionAsync(savedGame);
+    }
+
+    private void RequireDebugConnection()
+    {
+        if (!IsDebugConnection)
+        {
+            throw new HubException("Saved games can only be loaded by a client started with --debug.");
+        }
+    }
+
+    private async Task StartDebugSessionAsync(ISavedGame savedGame)
+    {
+        var session = ReadSaves(() => SessionManager.Instance.TryStartDebugSession(Context.ConnectionId, savedGame));
         if (session is null)
         {
             return; // waiting for the second debug client
@@ -75,6 +115,24 @@ public class GameHub : Hub
         }
     }
 
+    /// <summary>Turns save-file failures (unreadable, invalid game state) into messages for the client.</summary>
+    private static T ReadSaves<T>(Func<T> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException)
+        {
+            throw new HubException($"Could not read the saved game: {ex.Message}");
+        }
+        catch (ArgumentException ex)
+        {
+            // GameSession.FromSnapshot rejects a save whose boards, ships or shots are inconsistent.
+            throw new HubException($"The saved game is not a valid game state: {ex.Message}");
+        }
+    }
+
     public async Task<string> SaveGame()
     {
         if (!SessionManager.Instance.TryGetSession(Context.ConnectionId, out var session) || session is null)
@@ -84,7 +142,7 @@ public class GameHub : Hub
 
         var prototype = session.Clone();
         SessionManager.Instance.Prototypes.Register("saved", prototype);
-        return await GameSnapshotStore.SaveAsync(prototype.ToSnapshot());
+        return await saves.SaveAsync(prototype.ToSnapshot());
     }
 
     public async Task SubmitShipPlacement(SubmitShipPlacementRequest request)

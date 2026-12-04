@@ -11,10 +11,19 @@
         
         <Grid>
                 <!--MAIN MENU-->
-                <StackPanel Name="MenuPanel" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16" Width="300">
+                <StackPanel Name="MenuPanel" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16" Width="360">
                         <TextBlock Text="BATTLE SHIP" FontSize="32" FontWeight="Bold" HorizontalAlignment="Center"/>
                         <Button Name="FindMatchButton" Content="Find Match" Click="OnFindMatchClicked" HorizontalAlignment="Stretch" Padding="0,10"/>
-                        <TextBlock Name="StatusText" Text="" HorizontalAlignment="Center" Opacity="0.7"/>
+                        <!--LOAD GAME (debug clients only)-->
+                        <StackPanel Name="SavedGamesPanel" IsVisible="False" Spacing="8">
+                                <TextBlock Text="Saved games" FontSize="16" FontWeight="Bold"/>
+                                <ListBox Name="SavedGamesList" Height="180"/>
+                                <Grid ColumnDefinitions="*,8,*">
+                                        <Button Name="RefreshSavesButton" Grid.Column="0" Content="Refresh" Click="OnRefreshSavesClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+                                        <Button Name="LoadSaveButton" Grid.Column="2" Content="Load Selected" Click="OnLoadSaveClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+                                </Grid>
+                        </StackPanel>
+                        <TextBlock Name="StatusText" Text="" HorizontalAlignment="Center" Opacity="0.7" TextWrapping="Wrap"/>
                 </StackPanel>
 
                 <Grid Name="PlacementPanel" IsVisible="False" RowDefinitions="Auto,*" ColumnDefinitions="*,*" Margin="20">

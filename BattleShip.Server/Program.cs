@@ -13,6 +13,7 @@ builder.Services.AddCors(options =>
             .AllowCredentials();
     });
 });
+builder.Services.AddSingleton(new GameSnapshotStore(Path.Combine(Directory.GetCurrentDirectory(), "saves")));
 
 var app = builder.Build();
 

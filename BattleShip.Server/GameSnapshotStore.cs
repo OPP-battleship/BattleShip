@@ -1,48 +1,62 @@
 using System.Text.Json;
+using BattleShip.Server.SavedGames;
 
 namespace BattleShip.Server;
 
 /// <summary>
-/// Reads and writes game session snapshots as JSON in the "saves" folder of the current working directory.
+/// Reads and writes game session snapshots as JSON in the saves folder. Saved games are handed out as
+/// <see cref="ISavedGame"/>, so callers cannot tell the proxy from the real saved game.
 /// </summary>
-public static class GameSnapshotStore
+public sealed class GameSnapshotStore(string saveDirectory)
 {
-    private const string FolderName = "saves";
+    public string SaveDirectory { get; } = saveDirectory;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    public async Task<string> SaveAsync(GameSessionSnapshot snapshot)
     {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true
-    };
-
-    private static string SaveDirectory => Path.Combine(Directory.GetCurrentDirectory(), FolderName);
-
-    public static async Task<string> SaveAsync(GameSessionSnapshot snapshot)
-    {
+        ArgumentNullException.ThrowIfNull(snapshot);
         Directory.CreateDirectory(SaveDirectory);
 
-        var fileName = $"game_save_{DateTime.Now:yyyyMMdd_HHmmss_fff}.json";
-        var filePath = Path.Combine(SaveDirectory, fileName);
-        await File.WriteAllTextAsync(filePath, JsonSerializer.Serialize(snapshot, JsonOptions));
+        var fileName = SavedGameFile.CreateFileName(snapshot);
+        await File.WriteAllBytesAsync(
+            Path.Combine(SaveDirectory, fileName),
+            JsonSerializer.SerializeToUtf8Bytes(snapshot, SavedGameFile.JsonOptions));
         return fileName;
     }
 
-    public static async Task<GameSessionSnapshot?> LoadLatestAsync()
+    /// <summary>All saves, newest first. Thanks to the proxy, no file content is read here.</summary>
+    public IReadOnlyList<ISavedGame> List()
     {
         if (!Directory.Exists(SaveDirectory))
         {
-            return null;
+            return [];
         }
 
-        var latest = Directory.GetFiles(SaveDirectory, "game_save_*.json")
-            .OrderByDescending(File.GetLastWriteTimeUtc)
-            .FirstOrDefault();
-        if (latest is null)
-        {
-            return null;
-        }
-
-        var json = await File.ReadAllTextAsync(latest);
-        return JsonSerializer.Deserialize<GameSessionSnapshot>(json, JsonOptions);
+        return Directory.GetFiles(SaveDirectory, SavedGameFile.SearchPattern)
+            .Select(CreateSavedGame)
+            .OrderByDescending(save => save.Info.SavedAtUtc)
+            .ToList();
     }
+
+    public ISavedGame? Latest() => List().FirstOrDefault();
+
+    /// <summary>Opens one save by the file name a client sent; only a bare file name inside the saves folder is accepted.</summary>
+    public ISavedGame Open(string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName) || fileName != Path.GetFileName(fileName))
+        {
+            throw new ArgumentException("A save is identified by its file name only.", nameof(fileName));
+        }
+
+        var path = Path.Combine(SaveDirectory, fileName);
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException($"Save '{fileName}' was not found.", fileName);
+        }
+
+        return CreateSavedGame(path);
+    }
+
+    // The only place that decides what stands behind ISavedGame. Swap the proxy here
+    // (e.g. `new SavedGame(path)` to load eagerly without a proxy).
+    private static ISavedGame CreateSavedGame(string path) => new LazySavedGameProxy(path);
 }

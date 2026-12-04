@@ -41,3 +41,6 @@ public record ShipMovedMessage(
 
 public record OpponentDisconnectedMessage(string SessionId);
 public record GameOverMessage(string SessionId, bool YouWon);
+
+/// <summary>Metadata of one save file, shown in the debug Load Game list.</summary>
+public record SavedGameInfo(string FileName, DateTime SavedAtUtc, string LevelId, long SizeBytes);
