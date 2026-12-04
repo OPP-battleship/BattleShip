@@ -1,4 +1,5 @@
 ﻿using BattleShip.Server.TurnActions;
+using BattleShip.Server.ActionValidation;
 using BattleShip.Shared;
 
 namespace BattleShip.Server;
@@ -16,6 +17,10 @@ public class GameSession : IPrototype<GameSession>
 
     private readonly LevelFactory _levelFactory;
     private readonly object _lock = new();
+    private static readonly IGameActionValidationHandler<FireShotRequest> FireShotValidationChain =
+        GameActionValidationChains.CreateFireShotChain();
+    private static readonly IGameActionValidationHandler<MoveShipRequest> MoveShipValidationChain =
+        GameActionValidationChains.CreateMoveShipChain();
     private bool _playerAReady;
     private bool _playerBReady;
     private bool _isGameStarted;
@@ -162,6 +167,9 @@ public class GameSession : IPrototype<GameSession>
     internal GridModel GridOf(string connectionId) =>
         connectionId == PlayerAConnectionId ? GridA : GridB;
 
+    internal bool IsParticipant(string connectionId) =>
+        connectionId == PlayerAConnectionId || connectionId == PlayerBConnectionId;
+
     /// <summary>Lock shared with <see cref="TurnAction"/> so a whole turn runs atomically.</summary>
     internal object SyncRoot => _lock;
 
@@ -181,22 +189,13 @@ public class GameSession : IPrototype<GameSession>
 
         lock (_lock)
         {
-            if (!_isGameStarted || _winnerConnectionId is not null) return false;
-            if (shooterConnectionId != CurrentTurnConnectionId) return false;
-            if (request is null ||
-                !Enum.IsDefined(request.Strategy) ||
-                !Enum.IsDefined(request.LineOrientation) ||
-                !GridModel.IsInsideBounds(request.OriginX, request.OriginY))
+            if (!FireShotValidationChain.Handle(
+                    new ActionValidationContext<FireShotRequest>(this, shooterConnectionId, request)))
             {
                 return false;
             }
 
             var shooterGrid = GridOf(shooterConnectionId);
-            if (!shooterGrid.GetAvailableShotStrategies().Contains(request.Strategy))
-            {
-                return false;
-            }
-
             bool shotAreaUpActive = shooterGrid.HasShotAreaUp;
             bool freeShotActive = shooterGrid.HasFreeShot;
             IShotStrategy strategy = ShotStrategyFactory.Create(request.Strategy, request.LineOrientation);
@@ -274,10 +273,8 @@ public class GameSession : IPrototype<GameSession>
 
         lock (_lock)
         {
-            if (!_isGameStarted ||
-                _winnerConnectionId is not null ||
-                movingConnectionId != CurrentTurnConnectionId ||
-                (movingConnectionId != PlayerAConnectionId && movingConnectionId != PlayerBConnectionId) ||
+            if (!MoveShipValidationChain.Handle(
+                    new ActionValidationContext<MoveShipRequest>(this, movingConnectionId, request)) ||
                 !GridOf(movingConnectionId).TryMoveShip(
                     request.FromX, request.FromY, request.DeltaX, request.DeltaY))
             {
