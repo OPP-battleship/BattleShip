@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using BattleShip.Client.Mediators;
 using BattleShip.Client.Observers;
 using BattleShip.Client.States;
 using BattleShip.Shared;
@@ -17,16 +18,11 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
     private readonly GameFacade _gameFacade = new(new ConnectionService());
     private readonly ShipPlacementClient _shipPlacementClient;
     private readonly IGameEventObserver _gameEventObserver;
-    private readonly ControlsPanel _controlsPanel;
-    private readonly ShipPanel _shipPanel;
+    private readonly GamePanelMediator _panels;
     private readonly ConsoleCommandInterpreter _consoleCommandInterpreter = new();
     private ConsoleWindow? _consoleWindow;
     private IGameState _gameState = new SearchingState();
 
-    private BoardPanel? _yourBoard;
-    private BoardPanel? _enemyBoard;
-    private BoardPanel? _placementBoard;
-    private ScoreboardPanel? _scoreboard;
     private readonly PlacementCommandInvoker _placementCommands = new();
     private CellState[]? _placementBoardState;
 
@@ -44,14 +40,8 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         InitializeComponent();
         _shipPlacementClient = new ShipPlacementClient(_gameFacade);
 
-        _controlsPanel = (ControlsPanel)PanelFactory.Create(PanelFactory.Controls);
-        _controlsPanel.MoveRequested += OnMoveRequested;
-        ControlsGrid.Children.Add(_controlsPanel);
-
-        _shipPanel = (ShipPanel)PanelFactory.Create(PanelFactory.Ships);
-        _shipPanel.ReadyRequested += OnReadyRequested;
-        _shipPanel.UndoRequested += OnUndoRequested;
-        ShipSelectionGrid.Children.Add(_shipPanel);
+        _panels = new GamePanelMediator(
+            this, ControlsGrid, ShipSelectionGrid, PlacementGrid, YourGrid, EnemyGrid, ScoreboardGrid);
 
         SavedGamesPanel.IsVisible = App.IsDebugMode;
         ShowSearching(null);
@@ -283,10 +273,9 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         _sessionId = msg.SessionId;
         _placementBoardState = (CellState[])msg.Board.Clone();
         _shipPlacementClient.BeginPlacement(msg.Board);
-        _shipPanel.Reset();
+        _panels.ResetFleet();
         _placementCommands.Clear();
         RefreshPlacementBoard();
-        _shipPanel.SetUndoEnabled(false);
 
         MenuPanel.IsVisible = false;
         GamePanel.IsVisible = false;
@@ -315,11 +304,10 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         _movePending = false;
         _hasSubmarine = msg.HasSubmarine;
         _isMyTurn = msg.YouGoFirst;
-        _controlsPanel.SetAvailableShotStrategies(msg.AvailableShotStrategies);
-        BuildGrids(msg.YourBoard, msg.SubmarineCells ?? []);
+        _panels.SetAvailableShotStrategies(msg.AvailableShotStrategies);
+        _panels.ShowGameBoards(msg.YourBoard, msg.SubmarineCells ?? []);
         MoveHintText.IsVisible = false;
         MoveHintText.Text = "Click a cell marked S to select your submarine, then a straight-line destination up to 2 cells away. Moving uses your turn.";
-        BuildScoreboard();
         PlacementPanel.IsVisible = false;
         GamePanel.IsVisible = true;
         UpdateTurnText();
@@ -334,27 +322,18 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         _sessionId = msg.SessionId;
         _myConnectionId = _gameFacade.MyConnectionId;
         _isMyTurn = msg.IsYourTurn;
-        BuildGrids(msg.YourBoard, msg.SubmarineCells ?? []);
+        _panels.ShowGameBoards(msg.YourBoard, msg.SubmarineCells ?? []);
         MoveHintText.IsVisible = false;
         MoveHintText.Text = "Click a cell marked S to select your submarine, then a straight-line destination up to 2 cells away. Moving uses your turn.";
-        BuildScoreboard();
 
         foreach (var shot in msg.ShotsAtYou)
         {
-            _yourBoard?.ApplyShot(shot.X, shot.Y, shot.IsHit, shot.IsObstacle);
-            if (shot.IsHit)
-            {
-                _scoreboard?.AddPoint(isYou: false);
-            }
+            _panels.ApplyShot(firedByYou: false, shot.X, shot.Y, shot.IsHit, shot.IsObstacle);
         }
 
         foreach (var shot in msg.ShotsByYou)
         {
-            _enemyBoard?.ApplyShot(shot.X, shot.Y, shot.IsHit, shot.IsObstacle);
-            if (shot.IsHit)
-            {
-                _scoreboard?.AddPoint(isYou: true);
-            }
+            _panels.ApplyShot(firedByYou: true, shot.X, shot.Y, shot.IsHit, shot.IsObstacle);
         }
 
         MenuPanel.IsVisible = false;
@@ -365,7 +344,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
     private void ApplyShotResult(ShotResultMessage msg)
     {
-        _controlsPanel.SetAvailableShotStrategies(msg.AvailableShotStrategies);
+        _panels.SetAvailableShotStrategies(msg.AvailableShotStrategies);
         bool iShotThis = msg.ShooterConnectionId == _myConnectionId;
         if (iShotThis && msg.CollectedPowerUp is { } powerUp)
         {
@@ -378,13 +357,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
             };
         }
 
-        var target = iShotThis ? _enemyBoard : _yourBoard;
-        target?.ApplyShot(msg.X, msg.Y, msg.IsHit, msg.IsObstacle);
-
-        if (msg.IsHit)
-        {
-            _scoreboard?.AddPoint(isYou: iShotThis);
-        }
+        _panels.ApplyShot(iShotThis, msg.X, msg.Y, msg.IsHit, msg.IsObstacle);
 
         _isMyTurn = msg.IsYourTurnNext;
         if (!_isMyTurn)
@@ -399,10 +372,10 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
     {
         if (msg.YourBoard is { } board)
         {
-            BuildYourBoard(board, msg.SubmarineCells ?? []);
+            _panels.ShowYourBoard(board, msg.SubmarineCells ?? []);
             foreach (var shot in msg.YourShotsAtYou ?? [])
             {
-                _yourBoard?.ApplyShot(shot.X, shot.Y, shot.IsHit, shot.IsObstacle);
+                _panels.ApplyShot(firedByYou: false, shot.X, shot.Y, shot.IsHit, shot.IsObstacle, countScore: false);
             }
         }
 
@@ -419,7 +392,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
     {
         _isMyTurn = false;
         CancelMoveMode();
-        _controlsPanel.SetMoveButton(false, false, false);
+        _panels.SetMoveButton(false, false, false);
         TurnText.Text = "Game over";
         GameOverText.Text = youWon ? "You won!" : "You lost";
         GameOverPanel.IsVisible = true;
@@ -442,23 +415,21 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         _isMoveMode = false;
         _moveOrigin = null;
         _movePending = false;
-        _controlsPanel.SetMoveButton(false, false, false);
-        _placementBoard = null;
+        _panels.SetMoveButton(false, false, false);
+        _panels.ClearPlacementBoard();
         _placementBoardState = null;
         _placementCommands.Clear();
-        _shipPanel.Reset();
-        _shipPanel.SetUndoEnabled(false);
+        _panels.ResetFleet();
         _latestPowerUpNotice = null;
     }
 
-    private void OnPlacementCellClicked(int x, int y)
+    internal void PlaceShip(ShipPlacement placement)
     {
-        if (!_gameState.CanPlaceShips || _placementBoard is null || !_shipPanel.CanPlaceSelectedShip)
+        if (!_gameState.CanPlaceShips)
         {
             return;
         }
 
-        var placement = new ShipPlacement(x, y, _shipPanel.SelectedShipType, _shipPanel.SelectedOrientation);
         var failureMessage = TryPlaceShip(placement);
         if (failureMessage is not null)
         {
@@ -466,7 +437,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         }
     }
 
-    private void OnUndoRequested()
+    internal void UndoPlacement()
     {
         var failureMessage = TryUndoPlacement();
         if (failureMessage is not null)
@@ -477,7 +448,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
     private string? TryPlaceShip(ShipPlacement placement)
     {
-        if (_placementBoard is null || !_shipPanel.CanPlaceShip(placement.Type))
+        if (!_panels.CanPlaceShip(placement.Type))
         {
             return "Ship placement is not available right now.";
         }
@@ -488,13 +459,13 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
             return failureMessage ?? "That ship does not fit there. Check the board edges, obstacles, and spacing.";
         }
 
-        _shipPanel.SetUndoEnabled(_placementCommands.CanUndo);
+        _panels.SetUndoEnabled(_placementCommands.CanUndo);
         return $"Placed {ShipCatalogue.GetDisplayName(placement.Type)} at ({placement.X}, {placement.Y}).";
     }
 
     private string? TryUndoPlacement()
     {
-        if (!_shipPanel.CanUndo)
+        if (!_panels.CanUndo)
         {
             return _placementCommands.CanUndo
                 ? "Cannot undo after the fleet has been submitted."
@@ -506,7 +477,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
             return failureMessage ?? "Nothing to undo.";
         }
 
-        _shipPanel.SetUndoEnabled(_placementCommands.CanUndo);
+        _panels.SetUndoEnabled(_placementCommands.CanUndo);
         return "Undid the last ship placement.";
     }
 
@@ -514,14 +485,14 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
     string? IConsoleCommandExecutor.UndoPlacement() => TryUndoPlacement();
 
-    private async void OnReadyRequested()
+    internal async void SubmitFleet()
     {
-        if (!_gameState.CanPlaceShips || !_shipPanel.HasCompleteFleet || string.IsNullOrEmpty(_sessionId))
+        if (!_gameState.CanPlaceShips || !_panels.HasCompleteFleet || string.IsNullOrEmpty(_sessionId))
         {
             return;
         }
 
-        _shipPanel.MarkReady();
+        _panels.MarkFleetReady();
         PlacementStatusText.Text = "Fleet submitted. Waiting for your opponent to finish placing ships...";
 
         try
@@ -530,7 +501,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         }
         catch (Exception ex)
         {
-            _shipPanel.CancelReady();
+            _panels.CancelFleetReady();
             PlacementStatusText.Text = $"Could not submit fleet: {ex.Message}";
         }
     }
@@ -543,11 +514,14 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
     public void CommitPlacement(ShipPlacement placement)
     {
         _shipPlacementClient.CommitPlacement(placement);
-        RefreshPlacementBoard();
-        _shipPanel.MarkShipPlaced(placement.Type);
-        PlacementStatusText.Text = _shipPanel.HasCompleteFleet
+        if (_placementBoardState is not null)
+        {
+            _panels.ShipPlaced(placement, _placementBoardState, _shipPlacementClient.Placements);
+        }
+
+        PlacementStatusText.Text = _panels.HasCompleteFleet
             ? "All points spent. Select Ready to start when your opponent is ready."
-            : $"Placed {ShipCatalogue.GetDisplayName(placement.Type)}. {_shipPanel.PointsRemaining} points remaining.";
+            : $"Placed {ShipCatalogue.GetDisplayName(placement.Type)}. {_panels.PointsRemaining} points remaining.";
     }
 
     public void RevertPlacement(ShipPlacement placement)
@@ -557,8 +531,11 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
             return;
         }
 
-        RefreshPlacementBoard();
-        _shipPanel.MarkShipRemoved(placement.Type);
+        if (_placementBoardState is not null)
+        {
+            _panels.ShipRemoved(placement, _placementBoardState, _shipPlacementClient.Placements);
+        }
+
         PlacementStatusText.Text = _shipPlacementClient.Placements.Count == 0
             ? $"Select ships and spend all {ShipCatalogue.PointBudget} points. Ships cannot touch."
             : "Last placement undone. Select another ship to continue.";
@@ -571,56 +548,17 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
             return;
         }
 
-        _placementBoard = (BoardPanel)PanelFactory.Create(PanelFactory.Board, BoardCellOwner.Placement, _placementBoardState, OnPlacementCellClicked);
-        foreach (var placement in _shipPlacementClient.Placements)
-        {
-            _placementBoard.ApplyShipPlacement(placement);
-        }
-
-        PlacementGrid.Children.Clear();
-        PlacementGrid.Children.Add(_placementBoard);
+        _panels.ShowPlacementBoard(_placementBoardState, _shipPlacementClient.Placements);
     }
 
-    private void BuildGrids(CellState[] board, IReadOnlyList<GridPosition> submarineCells)
-    {
-        YourGrid.Children.Clear();
-        EnemyGrid.Children.Clear();
-
-        BuildYourBoard(board, submarineCells);
-
-        var hiddenEnemyBoard = new CellState[GridModel.Size * GridModel.Size];
-        _enemyBoard = (BattleShip.Client.BoardPanel)PanelFactory.Create(PanelFactory.Board, BoardCellOwner.Enemy, hiddenEnemyBoard,
-            OnEnemyCellClicked);
-        EnemyGrid.Children.Add(_enemyBoard);
-    }
-
-    private void BuildYourBoard(CellState[] board, IReadOnlyList<GridPosition> submarineCells)
-    {
-        YourGrid.Children.Clear();
-        _yourBoard = (BattleShip.Client.BoardPanel)PanelFactory.Create(
-            PanelFactory.Board, BoardCellOwner.Player, board, OnYourCellClicked);
-        _yourBoard.SetSubmarineCells(submarineCells);
-        YourGrid.Children.Add(_yourBoard);
-    }
-
-    private void BuildScoreboard()
-    {
-        _scoreboard = (BattleShip.Client.ScoreboardPanel)PanelFactory.Create(PanelFactory.Scoreboard);
-
-        ScoreboardGrid.Children.Clear();
-        ScoreboardGrid.Children.Add(_scoreboard);
-    }
-    private async void OnEnemyCellClicked(int x, int y)
+    internal async void FireShot(ShotStrategyType strategy, int x, int y, ShotOrientation lineOrientation)
     {
         if (!_gameState.CanPlay || !_isMyTurn || _isMoveMode || _movePending) return;
 
-        var lineOrientation = _controlsPanel.LineOrientationSelectedIndex == 1
-            ? ShotOrientation.Vertical
-            : ShotOrientation.Horizontal;
-        await _gameFacade.FireShotAsync(_controlsPanel.SelectedShotStrategy, x, y, lineOrientation);
+        await _gameFacade.FireShotAsync(strategy, x, y, lineOrientation);
     }
 
-    private void OnMoveRequested()
+    internal void ToggleMoveMode()
     {
         if (!_gameState.CanPlay || !_hasSubmarine || !_isMyTurn || _movePending)
         {
@@ -629,7 +567,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
         _isMoveMode = !_isMoveMode;
         _moveOrigin = null;
-        _yourBoard?.SetSelectedMoveCell(null);
+        _panels.SetSelectedMoveCell(null);
         MoveHintText.IsVisible = _isMoveMode;
         MoveHintText.Text = _isMoveMode
             ? "Move mode: click a cell marked S to select your submarine."
@@ -637,31 +575,30 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         UpdateTurnText();
     }
 
-    private async void OnYourCellClicked(int x, int y)
+    internal async void SelectMoveCell(GridPosition clicked, bool isSubmarineCell)
     {
         if (!_gameState.CanPlay || !_isMyTurn || !_isMoveMode || _movePending)
         {
             return;
         }
 
-        var clicked = new GridPosition(x, y);
         if (_moveOrigin is null)
         {
-            if (_yourBoard?.IsSubmarineCell(x, y) != true)
+            if (!isSubmarineCell)
             {
                 MoveHintText.Text = "That is not your submarine. Select a cell marked S on your board.";
                 return;
             }
 
             _moveOrigin = clicked;
-            _yourBoard?.SetSelectedMoveCell(clicked);
+            _panels.SetSelectedMoveCell(clicked);
             MoveHintText.Text = "Submarine selected. Click a destination in a straight line, 1 or 2 cells away.";
             return;
         }
 
         var origin = _moveOrigin.Value;
-        int deltaX = x - origin.X;
-        int deltaY = y - origin.Y;
+        int deltaX = clicked.X - origin.X;
+        int deltaY = clicked.Y - origin.Y;
         int distance = Math.Abs(deltaX) + Math.Abs(deltaY);
         if ((deltaX == 0 && deltaY == 0) ||
             (deltaX != 0 && deltaY != 0) ||
@@ -680,18 +617,18 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
             {
                 _movePending = false;
                 _moveOrigin = null;
-                _yourBoard?.SetSelectedMoveCell(null);
+                _panels.SetSelectedMoveCell(null);
                 MoveHintText.Text = "Move rejected. Choose an undamaged submarine and a legal destination.";
-                _controlsPanel.SetMoveButton(_hasSubmarine, _isMyTurn && !_movePending, _isMoveMode);
+                _panels.SetMoveButton(_hasSubmarine, _isMyTurn && !_movePending, _isMoveMode);
             }
         }
         catch (Exception ex)
         {
             _movePending = false;
             _moveOrigin = null;
-            _yourBoard?.SetSelectedMoveCell(null);
+            _panels.SetSelectedMoveCell(null);
             MoveHintText.Text = $"Could not move ship: {ex.Message}";
-            _controlsPanel.SetMoveButton(_hasSubmarine, _isMyTurn && !_movePending, _isMoveMode);
+            _panels.SetMoveButton(_hasSubmarine, _isMyTurn && !_movePending, _isMoveMode);
         }
     }
 
@@ -701,7 +638,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         _moveOrigin = null;
         _movePending = false;
         MoveHintText.IsVisible = false;
-        _yourBoard?.SetSelectedMoveCell(null);
+        _panels.SetSelectedMoveCell(null);
     }
 
     private async void OnSaveGameClicked(object? sender, RoutedEventArgs e)
@@ -728,7 +665,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         TurnText.Text = _latestPowerUpNotice is null
             ? turn
             : $"{turn} — {_latestPowerUpNotice}";
-        _controlsPanel.SetMoveButton(
+        _panels.SetMoveButton(
             _hasSubmarine,
             _isMyTurn && !_movePending,
             _isMoveMode);

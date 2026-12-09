@@ -1,7 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Media;
+using BattleShip.Client.Mediators;
 using BattleShip.Shared;
-using System;
 using System.Collections.Generic;
 
 namespace BattleShip.Client;
@@ -11,8 +11,6 @@ internal sealed class BoardPanel : Panel
     private readonly Button[,] _cells;
     private readonly bool[,] _fired;
     private readonly HashSet<GridPosition> _submarineCells = [];
-
-    public event Action<int, int>? CellClicked;
 
     internal BoardPanel(Avalonia.Controls.Panel layout, Button[,] cells)
         : base(layout)
@@ -103,6 +101,6 @@ internal sealed class BoardPanel : Panel
     private void HandleCellClicked(int x, int y)
     {
         if (_fired[x, y]) return;
-        CellClicked?.Invoke(x, y);
+        Mediator?.Notify(this, PanelEvent.CellClicked, new GridPosition(x, y));
     }
 }
