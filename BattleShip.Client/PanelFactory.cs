@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using BattleShip.Client.Mediators;
 using BattleShip.Shared;
 using System;
 using System.Collections.Generic;
@@ -18,7 +19,18 @@ public static class PanelFactory
     public const string Ships = "Ships";
 
     public static Panel Create(string panelType, BoardCellOwner? owner = null, CellState[]? board = null,
-        Action<int, int>? cellClicked = null)
+        IPanelMediator? mediator = null)
+    {
+        var panel = CreatePanel(panelType, owner, board, isInteractive: mediator is not null);
+        if (mediator is not null)
+        {
+            panel.SetMediator(mediator);
+        }
+
+        return panel;
+    }
+
+    private static Panel CreatePanel(string panelType, BoardCellOwner? owner, CellState[]? board, bool isInteractive)
     {
         switch (panelType)
         {
@@ -29,7 +41,7 @@ public static class PanelFactory
                 }
 
                 ArgumentNullException.ThrowIfNull(board);
-                return CreateBoardPanel(owner.Value, board, cellClicked);
+                return CreateBoardPanel(owner.Value, board, isInteractive);
             case Controls:
                 return CreateControlsPanel();
             case Scoreboard:
@@ -41,8 +53,7 @@ public static class PanelFactory
         }
     }
 
-    private static BoardPanel CreateBoardPanel(BoardCellOwner owner, CellState[] board,
-        Action<int, int>? cellClicked)
+    private static BoardPanel CreateBoardPanel(BoardCellOwner owner, CellState[] board, bool isInteractive)
     {
         var grid = new UniformGrid
         {
@@ -58,20 +69,13 @@ public static class PanelFactory
         {
             for (int x = 0; x < GridModel.Size; x++)
             {
-                var cell = CreateCell(owner, board[y * GridModel.Size + x], cellClicked is not null);
+                var cell = CreateCell(owner, board[y * GridModel.Size + x], isInteractive);
                 cells[x, y] = cell;
                 grid.Children.Add(cell);
             }
         }
 
-        var panel = new BoardPanel(grid, cells);
-
-        if (cellClicked is not null)
-        {
-            panel.CellClicked += cellClicked;
-        }
-
-        return panel;
+        return new BoardPanel(grid, cells);
     }
 
     private static Button CreateCell(BoardCellOwner owner, CellState state, bool isInteractive)

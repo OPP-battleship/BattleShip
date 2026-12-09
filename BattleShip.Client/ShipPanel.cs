@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
+using BattleShip.Client.Mediators;
 using BattleShip.Shared;
 using System;
 using System.Collections.Generic;
@@ -18,9 +19,6 @@ internal sealed class ShipPanel : Panel
     private readonly Dictionary<ShipType, int> _shipCounts = [];
     private bool _undoEnabled;
     private bool _isReady;
-
-    public event Action? ReadyRequested;
-    public event Action? UndoRequested;
 
     internal ShipPanel(Avalonia.Controls.Panel layout, Dictionary<ShipType, Button> shipButtons,
         ComboBox orientationComboBox, Button readyButton, Button undoButton, TextBlock pointsText)
@@ -41,8 +39,8 @@ internal sealed class ShipPanel : Panel
             };
         }
 
-        _readyButton.Click += (_, _) => ReadyRequested?.Invoke();
-        _undoButton.Click += (_, _) => UndoRequested?.Invoke();
+        _readyButton.Click += (_, _) => Mediator?.Notify(this, PanelEvent.ReadyRequested);
+        _undoButton.Click += (_, _) => Mediator?.Notify(this, PanelEvent.UndoRequested);
         SelectedShipType = ShipType.AircraftCarrier;
         RefreshShipButtons();
     }

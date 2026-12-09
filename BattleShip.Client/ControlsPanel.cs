@@ -1,6 +1,6 @@
 using Avalonia.Controls;
+using BattleShip.Client.Mediators;
 using BattleShip.Shared;
-using System;
 using System.Collections.Generic;
 
 namespace BattleShip.Client;
@@ -23,10 +23,8 @@ internal sealed class ControlsPanel : Panel
         _moveSubmarineButton = moveSubmarineButton;
         _moveSubmarineButton.IsVisible = false;
         ToolTip.SetTip(_moveSubmarineButton, "Select a submarine cell on your board, then its destination.");
-        _moveSubmarineButton.Click += (_, _) => MoveRequested?.Invoke();
+        _moveSubmarineButton.Click += (_, _) => Mediator?.Notify(this, PanelEvent.MoveRequested);
     }
-
-    public event Action? MoveRequested;
 
     public int ShotModeSelectedIndex => _shotModeComboBox.SelectedIndex;
 
