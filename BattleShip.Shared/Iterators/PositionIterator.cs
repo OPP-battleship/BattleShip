@@ -1,8 +1,7 @@
-using System.Collections;
 
 namespace BattleShip.Shared;
 
-internal sealed class PositionIterator : IEnumerator<GridPosition>
+internal sealed class PositionIterator : IIterator<GridPosition>
 {
     private readonly IReadOnlyList<GridPosition> _positions;
     private int _index = -1;
@@ -17,8 +16,6 @@ internal sealed class PositionIterator : IEnumerator<GridPosition>
         ? _positions[_index]
         : throw new InvalidOperationException("The iterator is not positioned on a cell.");
 
-    object IEnumerator.Current => Current;
-
     public bool MoveNext()
     {
         if (_index < _positions.Count)
@@ -30,6 +27,4 @@ internal sealed class PositionIterator : IEnumerator<GridPosition>
     }
 
     public void Reset() => _index = -1;
-
-    public void Dispose() { }
 }
