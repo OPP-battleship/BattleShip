@@ -79,10 +79,10 @@ public class ConnectionService
         return _connection.InvokeAsync("SubmitShipPlacement", new SubmitShipPlacementRequest(sessionId, ships.ToArray()));
     }
 
-    public Task FireShotAsync(ShotStrategyType strategy, int originX, int originY, ShotOrientation lineOrientation)
+    public Task<FireShotResponse> FireShotAsync(ShotStrategyType strategy, int originX, int originY, ShotOrientation lineOrientation)
     {
         if (_connection is null) throw new InvalidOperationException("Not connected yet.");
-        return _connection.InvokeAsync("FireShot", new FireShotRequest(strategy, originX, originY, lineOrientation));
+        return _connection.InvokeAsync<FireShotResponse>("FireShot", new FireShotRequest(strategy, originX, originY, lineOrientation));
     }
 
     public Task<bool> MoveShipAsync(int fromX, int fromY, int deltaX, int deltaY)

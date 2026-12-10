@@ -1,12 +1,13 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using System;
+using System.Threading.Tasks;
 
 namespace BattleShip.Client.Views;
 
 public partial class ConsoleWindow : Window
 {
-    public event Action<string>? CommandSubmitted;
+    public event Func<string, Task>? CommandSubmitted;
 
     public ConsoleWindow()
     {
@@ -24,18 +25,19 @@ public partial class ConsoleWindow : Window
         OutputTextBox.CaretIndex = OutputTextBox.Text.Length;
     }
 
-    private void OnRunClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SubmitCommand();
+    private async void OnRunClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+        await SubmitCommandAsync();
 
-    private void OnCommandKeyDown(object? sender, KeyEventArgs e)
+    private async void OnCommandKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            SubmitCommand();
+            await SubmitCommandAsync();
         }
     }
 
-    private void SubmitCommand()
+    private async Task SubmitCommandAsync()
     {
         string? command = CommandTextBox.Text?.Trim();
         if (string.IsNullOrEmpty(command))
@@ -44,6 +46,9 @@ public partial class ConsoleWindow : Window
         }
 
         CommandTextBox.Clear();
-        CommandSubmitted?.Invoke(command);
+        if (CommandSubmitted is { } commandSubmitted)
+        {
+            await commandSubmitted(command);
+        }
     }
 }
