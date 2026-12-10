@@ -509,6 +509,17 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
     CommandExecutionResult IConsoleCommandContext.UndoPlacement() => TryUndoPlacement();
 
+    CommandExecutionResult IConsoleCommandContext.DescribeFleet()
+    {
+        var report = new FleetReportVisitor();
+        foreach (var placement in _shipPlacementClient.Placements)
+        {
+            ShipCatalogue.Create(placement.Type).Accept(report);
+        }
+
+        return CommandExecutionResult.Success(report.GetReport());
+    }
+
     internal async void SubmitFleet()
     {
         if (!_gameState.CanPlaceShips || !_panels.HasCompleteFleet || string.IsNullOrEmpty(_sessionId))

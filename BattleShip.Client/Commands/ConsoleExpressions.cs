@@ -14,6 +14,8 @@ internal interface IConsoleCommandContext
 
     CommandExecutionResult UndoPlacement();
 
+    CommandExecutionResult DescribeFleet();
+
     Task<CommandExecutionResult> FireShotAsync(
         ShotStrategyType strategy,
         GridPosition origin,
@@ -117,6 +119,12 @@ internal sealed record UndoExpression : ConsoleCommandExpression
         Task.FromResult(context.UndoPlacement());
 }
 
+internal sealed record FleetExpression : ConsoleCommandExpression
+{
+    public override Task<CommandExecutionResult> InterpretAsync(IConsoleCommandContext context) =>
+        Task.FromResult(context.DescribeFleet());
+}
+
 internal sealed record HelpExpression : ConsoleCommandExpression
 {
     public override Task<CommandExecutionResult> InterpretAsync(IConsoleCommandContext context)
@@ -129,6 +137,7 @@ internal sealed record HelpExpression : ConsoleCommandExpression
             $"fire <ShotStrategyType> <X> <Y> <ShotOrientation>{nl}" +
             $"  Strategies: {string.Join(", ", Enum.GetNames<ShotStrategyType>())}{nl}" +
             $"  Orientations: {string.Join(", ", Enum.GetNames<ShotOrientation>())}{nl}" +
+            $"fleet  (report of the ships you have placed){nl}" +
             $"undo, help, exit{nl}" +
             $"Coordinates range from 0 to {context.BoardSize - 1}.{nl}" +
             $"Chain commands with ';', e.g. place Destroyer 0 0 Horizontal; place Submarine 4 0 Vertical{nl}" +

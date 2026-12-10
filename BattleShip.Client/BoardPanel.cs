@@ -91,9 +91,7 @@ internal sealed class BoardPanel : Panel
         {
             var cell = _cells[position.X, position.Y];
             cell.Content = view.Marker;
-            cell.Background = placement.Type == ShipType.Submarine
-                ? Brushes.DarkSlateBlue
-                : view.Fill;
+            cell.Background = view.Fill;
             cell.IsEnabled = false;
         }
     }

@@ -37,14 +37,10 @@ public static class ShipCatalogue
         return Director.ConstructShip(type, createProduct);
     }
 
-    public static string GetDisplayName(ShipType type) => type switch
+    public static string GetDisplayName(ShipType type)
     {
-        ShipType.AircraftCarrier => "Aircraft Carrier",
-        ShipType.Submarine => "Submarine",
-        ShipType.Cruiser => "Cruiser",
-        ShipType.PatrolBoat => "Patrol Boat",
-        ShipType.Destroyer => "Destroyer",
-        ShipType.Flagship => "Flagship",
-        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown ship type.")
-    };
+        var visitor = new ShipDisplayNameVisitor();
+        Create(type).Accept(visitor);
+        return visitor.DisplayName;
+    }
 }

@@ -7,4 +7,7 @@ public interface IShipBackend
     int PointCost { get; }
     ShotStrategyType? UnlockedStrategy { get; }
     IReadOnlyList<GridPosition> GetOffsets(ShipOrientation orientation);
+
+    /// <summary>Lets the UI side of the bridge run a ship visitor without knowing the concrete ship.</summary>
+    void Accept(IShipVisitor visitor);
 }

@@ -15,6 +15,12 @@ public abstract class Ship : IShipBackend
     {
     }
 
+    /// <summary>
+    /// Visitor element operation. Abstract on purpose: it must be written in every concrete ship so
+    /// that <c>this</c> has the concrete type and the matching <see cref="IShipVisitor"/> overload is picked.
+    /// </summary>
+    public abstract void Accept(IShipVisitor visitor);
+
     internal void ConfigurePointCost(int pointCost)
     {
         if (pointCost < 0)

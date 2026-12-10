@@ -16,14 +16,13 @@ internal abstract class ShipView
 
     public abstract string Label { get; }
 
-    public IBrush Fill => Backend.Type switch
+    public IBrush Fill
     {
-        ShipType.AircraftCarrier => Brushes.SlateGray,
-        ShipType.Submarine => Brushes.DarkSlateBlue,
-        ShipType.Cruiser => Brushes.SteelBlue,
-        ShipType.PatrolBoat => Brushes.CadetBlue,
-        ShipType.Destroyer => Brushes.DarkCyan,
-        ShipType.Flagship => Brushes.Goldenrod,
-        _ => Brushes.Gray
-    };
+        get
+        {
+            var visitor = new ShipFillVisitor();
+            Backend.Accept(visitor);
+            return visitor.Fill;
+        }
+    }
 }

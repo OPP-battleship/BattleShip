@@ -64,11 +64,12 @@ internal sealed class ConsoleCommandParser
         private ConsoleCommandExpression ParseStatement()
         {
             _statementNumber++;
-            var keyword = Expect(TokenKind.Word, "a command (place, fire, undo, help, exit)");
+            var keyword = Expect(TokenKind.Word, "a command (place, fire, fleet, undo, help, exit)");
             return keyword.Text.ToLowerInvariant() switch
             {
                 "place" => ParsePlace(),
                 "fire" => ParseFire(),
+                "fleet" => new FleetExpression(),
                 "undo" => new UndoExpression(),
                 "help" => new HelpExpression(),
                 "exit" => new ExitExpression(),
