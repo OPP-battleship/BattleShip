@@ -7,12 +7,7 @@ public sealed class Level1Factory : LevelFactory
     public override IReadOnlyList<Obstacle> GetObstacles(BoardLayout boardLayout) =>
         PlaceObstacles(
             boardLayout,
-            position => new CompositeObstacle(
-                position,
-                [
-                    new SmallObstacle(position),
-                    new SmallObstacle(new GridPosition(position.X + 1, position.Y))
-                ]),
+            CreateRockCluster,
             position => new SmallObstacle(position),
             position => new SmallObstacle(position),
             position => new WideObstacle(position, (WideObstacleOrientation)Random.Shared.Next(2)));
@@ -31,4 +26,13 @@ public sealed class Level1Factory : LevelFactory
             PowerUpType.FreeShot => new FreeShot(position),
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Power-up is not available in Level 1.")
         };
+
+    private static CompositeObstacle CreateRockCluster(GridPosition position) =>
+        new(
+            position,
+            [
+                new SmallObstacle(position),
+                new SmallObstacle(new GridPosition(position.X + 1, position.Y)),
+                new SmallObstacle(new GridPosition(position.X, position.Y + 1))
+            ]);
 }
