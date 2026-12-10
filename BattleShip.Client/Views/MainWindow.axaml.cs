@@ -11,7 +11,7 @@ using BattleShip.Shared;
 
 namespace BattleShip.Client.Views;
 
-public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandReceiver, IConsoleCommandExecutor
+public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandReceiver, IConsoleCommandContext
 {
     private const string ServerUrl = "http://localhost:5058";
 
@@ -19,7 +19,8 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
     private readonly ShipPlacementClient _shipPlacementClient;
     private readonly IGameEventObserver _gameEventObserver;
     private readonly GamePanelMediator _panels;
-    private readonly ConsoleCommandInterpreter _consoleCommandInterpreter = new();
+    private readonly ConsoleCommandParser _consoleCommandParser = new();
+    private readonly HashSet<ShotStrategyType> _availableShotStrategies = new();
     private ConsoleWindow? _consoleWindow;
     private IGameState _gameState = new SearchingState();
 
@@ -33,7 +34,9 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
     private bool _isMyTurn;
     private bool _isMoveMode;
     private bool _movePending;
+    private bool _shotPending;
     private bool _hasSubmarine;
+    private bool _hasAvailableShotStrategies;
 
     public MainWindow()
     {
@@ -79,17 +82,18 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         consoleWindow.Show(this);
     }
 
-    private void OnConsoleCommandSubmitted(string input)
+    private async Task OnConsoleCommandSubmitted(string input)
     {
-        if (_consoleWindow is null)
+        var consoleWindow = _consoleWindow;
+        if (consoleWindow is null)
         {
             return;
         }
 
-        _consoleWindow.WriteLine($"> {input}");
-        if (!_consoleCommandInterpreter.TryInterpret(input, out var expression, out var errorMessage))
+        consoleWindow.WriteLine($"> {input}");
+        if (!_consoleCommandParser.TryParse(input, out var expression, out var errorMessage))
         {
-            _consoleWindow.WriteLine(errorMessage ?? "Invalid command.");
+            consoleWindow.WriteLine(errorMessage ?? "Invalid command.");
             return;
         }
 
@@ -98,13 +102,23 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
             return;
         }
 
-        if (expression is ExitExpression)
+        try
         {
-            _consoleWindow.Close();
-            return;
-        }
+            var result = await expression.InterpretAsync(this);
+            if (!string.IsNullOrWhiteSpace(result.Message))
+            {
+                consoleWindow.WriteLine(result.Message);
+            }
 
-        _consoleWindow.WriteLine(expression.Interpret(this) ?? "Command completed.");
+            if (result.ExitRequested)
+            {
+                consoleWindow.Close();
+            }
+        }
+        catch (Exception ex)
+        {
+            consoleWindow.WriteLine($"Command failed: {ex.Message}");
+        }
     }
 
     private async void OnFindMatchClicked(object? sender, RoutedEventArgs e)
@@ -304,13 +318,22 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         _movePending = false;
         _hasSubmarine = msg.HasSubmarine;
         _isMyTurn = msg.YouGoFirst;
-        _panels.SetAvailableShotStrategies(msg.AvailableShotStrategies);
+        SetAvailableShotStrategies(msg.AvailableShotStrategies);
         _panels.ShowGameBoards(msg.YourBoard, msg.SubmarineCells ?? []);
         MoveHintText.IsVisible = false;
         MoveHintText.Text = "Click a cell marked S to select your submarine, then a straight-line destination up to 2 cells away. Moving uses your turn.";
         PlacementPanel.IsVisible = false;
         GamePanel.IsVisible = true;
         UpdateTurnText();
+    }
+
+    private void SetAvailableShotStrategies(IEnumerable<ShotStrategyType> strategies)
+    {
+        _availableShotStrategies.Clear();
+        _availableShotStrategies.Add(ShotStrategyType.Single);
+        _availableShotStrategies.UnionWith(strategies);
+        _hasAvailableShotStrategies = true;
+        _panels.SetAvailableShotStrategies(_availableShotStrategies);
     }
 
     private void ShowResumedGame(GameResumedMessage msg)
@@ -322,6 +345,8 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         _sessionId = msg.SessionId;
         _myConnectionId = _gameFacade.MyConnectionId;
         _isMyTurn = msg.IsYourTurn;
+        _availableShotStrategies.Clear();
+        _hasAvailableShotStrategies = false;
         _panels.ShowGameBoards(msg.YourBoard, msg.SubmarineCells ?? []);
         MoveHintText.IsVisible = false;
         MoveHintText.Text = "Click a cell marked S to select your submarine, then a straight-line destination up to 2 cells away. Moving uses your turn.";
@@ -344,7 +369,7 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
     private void ApplyShotResult(ShotResultMessage msg)
     {
-        _panels.SetAvailableShotStrategies(msg.AvailableShotStrategies);
+        SetAvailableShotStrategies(msg.AvailableShotStrategies);
         bool iShotThis = msg.ShooterConnectionId == _myConnectionId;
         if (iShotThis && msg.CollectedPowerUp is { } powerUp)
         {
@@ -409,6 +434,8 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
         LoadSaveButton.IsEnabled = true;
         SavedGamesPanel.IsVisible = App.IsDebugMode;
         _isMyTurn = false;
+        _availableShotStrategies.Clear();
+        _hasAvailableShotStrategies = false;
         _sessionId = null;
         MoveHintText.IsVisible = false;
         _hasSubmarine = false;
@@ -425,65 +452,62 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
     internal void PlaceShip(ShipPlacement placement)
     {
-        if (!_gameState.CanPlaceShips)
+        var result = TryPlaceShip(placement);
+        if (!result.Succeeded)
         {
-            return;
-        }
-
-        var failureMessage = TryPlaceShip(placement);
-        if (failureMessage is not null)
-        {
-            PlacementStatusText.Text = failureMessage;
+            PlacementStatusText.Text = result.Message;
         }
     }
 
     internal void UndoPlacement()
     {
-        var failureMessage = TryUndoPlacement();
-        if (failureMessage is not null)
+        var result = TryUndoPlacement();
+        if (!result.Succeeded)
         {
-            PlacementStatusText.Text = failureMessage;
+            PlacementStatusText.Text = result.Message;
         }
     }
 
-    private string? TryPlaceShip(ShipPlacement placement)
+    private CommandExecutionResult TryPlaceShip(ShipPlacement placement)
     {
-        if (!_panels.CanPlaceShip(placement.Type))
+        if (!_gameState.CanPlaceShips || !_panels.CanPlaceShip(placement.Type))
         {
-            return "Ship placement is not available right now.";
+            return CommandExecutionResult.Failure("Ship placement is not available right now.");
         }
 
         var command = new PlaceShipCommand(this, placement);
         if (!_placementCommands.TryExecute(command, out var failureMessage))
         {
-            return failureMessage ?? "That ship does not fit there. Check the board edges, obstacles, and spacing.";
+            return CommandExecutionResult.Failure(
+                failureMessage ?? "That ship does not fit there. Check the board edges, obstacles, and spacing.");
         }
 
         _panels.SetUndoEnabled(_placementCommands.CanUndo);
-        return $"Placed {ShipCatalogue.GetDisplayName(placement.Type)} at ({placement.X}, {placement.Y}).";
+        return CommandExecutionResult.Success(
+            $"Placed {ShipCatalogue.GetDisplayName(placement.Type)} at ({placement.X}, {placement.Y}).");
     }
 
-    private string? TryUndoPlacement()
+    private CommandExecutionResult TryUndoPlacement()
     {
         if (!_panels.CanUndo)
         {
-            return _placementCommands.CanUndo
+            return CommandExecutionResult.Failure(_placementCommands.CanUndo
                 ? "Cannot undo after the fleet has been submitted."
-                : "Nothing to undo.";
+                : "Nothing to undo.");
         }
 
         if (!_placementCommands.TryUndo(out var failureMessage))
         {
-            return failureMessage ?? "Nothing to undo.";
+            return CommandExecutionResult.Failure(failureMessage ?? "Nothing to undo.");
         }
 
         _panels.SetUndoEnabled(_placementCommands.CanUndo);
-        return "Undid the last ship placement.";
+        return CommandExecutionResult.Success("Undid the last ship placement.");
     }
 
-    string? IConsoleCommandExecutor.PlaceShip(ShipPlacement placement) => TryPlaceShip(placement);
+    CommandExecutionResult IConsoleCommandContext.PlaceShip(ShipPlacement placement) => TryPlaceShip(placement);
 
-    string? IConsoleCommandExecutor.UndoPlacement() => TryUndoPlacement();
+    CommandExecutionResult IConsoleCommandContext.UndoPlacement() => TryUndoPlacement();
 
     internal async void SubmitFleet()
     {
@@ -553,10 +577,72 @@ public partial class MainWindow : Window, IGameEventObserver, IPlacementCommandR
 
     internal async void FireShot(ShotStrategyType strategy, int x, int y, ShotOrientation lineOrientation)
     {
-        if (!_gameState.CanPlay || !_isMyTurn || _isMoveMode || _movePending) return;
-
-        await _gameFacade.FireShotAsync(strategy, x, y, lineOrientation);
+        var result = await ExecuteFireShotAsync(strategy, new GridPosition(x, y), lineOrientation);
+        if (!result.Succeeded)
+        {
+            TurnText.Text = result.Message;
+        }
     }
+
+    private async Task<CommandExecutionResult> ExecuteFireShotAsync(
+        ShotStrategyType strategy,
+        GridPosition origin,
+        ShotOrientation orientation)
+    {
+        if (_shotPending)
+        {
+            return CommandExecutionResult.Failure("Wait for the previous shot to finish.");
+        }
+
+        if (!_gameState.CanPlay || !_isMyTurn || _isMoveMode || _movePending)
+        {
+            return CommandExecutionResult.Failure("You cannot fire right now.");
+        }
+
+        if (_hasAvailableShotStrategies && !_availableShotStrategies.Contains(strategy))
+        {
+            return CommandExecutionResult.Failure($"The {strategy} shot strategy is not currently available.");
+        }
+
+        _shotPending = true;
+        try
+        {
+            var response = await _gameFacade.FireShotAsync(strategy, origin.X, origin.Y, orientation);
+            if (!response.Accepted)
+            {
+                return CommandExecutionResult.Failure("The server rejected the shot.");
+            }
+
+            if (_gameState.CanPlay)
+            {
+                _isMyTurn = response.IsYourTurnNext;
+                if (!_isMyTurn)
+                {
+                    CancelMoveMode();
+                }
+
+                UpdateTurnText();
+            }
+
+            string turn = response.IsYourTurnNext ? "You keep the turn." : "Your turn is over.";
+            return CommandExecutionResult.Success($"Fired {strategy} shot at ({origin.X}, {origin.Y}). {turn}");
+        }
+        catch (Exception ex)
+        {
+            return CommandExecutionResult.Failure($"Could not fire: {ex.Message}");
+        }
+        finally
+        {
+            _shotPending = false;
+        }
+    }
+
+    int IConsoleCommandContext.BoardSize => GridModel.Size;
+
+    Task<CommandExecutionResult> IConsoleCommandContext.FireShotAsync(
+        ShotStrategyType strategy,
+        GridPosition origin,
+        ShotOrientation orientation) => ExecuteFireShotAsync(strategy, origin, orientation);
 
     internal void ToggleMoveMode()
     {

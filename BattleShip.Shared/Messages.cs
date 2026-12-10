@@ -2,6 +2,8 @@
 
 public record FireShotRequest(ShotStrategyType Strategy, int OriginX, int OriginY, ShotOrientation LineOrientation);
 
+public record FireShotResponse(bool Accepted, bool IsYourTurnNext);
+
 public record MoveShipRequest(int FromX, int FromY, int DeltaX, int DeltaY);
 
 public record PlacementStartedMessage(string SessionId, CellState[] Board);

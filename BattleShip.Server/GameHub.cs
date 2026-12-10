@@ -179,13 +179,14 @@ public class GameHub(GameSnapshotStore saves) : Hub
             .SendAsync("GameStarted", session.CreateGameStartedMessage(session.PlayerBConnectionId));
     }
 
-    public async Task FireShot(FireShotRequest request)
+    public async Task<FireShotResponse> FireShot(FireShotRequest request)
     {
-        if (request is null) return;
-        if (!SessionManager.Instance.TryGetSession(Context.ConnectionId, out var session) || session is null) return;
+        var rejected = new FireShotResponse(Accepted: false, IsYourTurnNext: false);
+        if (request is null) return rejected;
+        if (!SessionManager.Instance.TryGetSession(Context.ConnectionId, out var session) || session is null) return rejected;
 
         bool success = session.TryFireShotPattern(Context.ConnectionId, request, out var outcomes);
-        if (!success) return; // Invalid move
+        if (!success) return rejected; // Invalid move
 
         var opponentId = session.OpponentOf(Context.ConnectionId);
         var lastIndex = outcomes.Count - 1;
@@ -216,7 +217,10 @@ public class GameHub(GameSnapshotStore saves) : Hub
                 .SendAsync("GameOver", new GameOverMessage(session.SessionId, winnerId == Context.ConnectionId));
             await Clients.Client(opponentId)
                 .SendAsync("GameOver", new GameOverMessage(session.SessionId, winnerId == opponentId));
+            return new FireShotResponse(Accepted: true, IsYourTurnNext: false);
         }
+
+        return new FireShotResponse(Accepted: true, IsYourTurnNext: shooterKeepsTurn);
     }
 
     public async Task<bool> MoveShip(MoveShipRequest request)

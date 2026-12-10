@@ -31,7 +31,7 @@ public sealed class GameFacade
     public Task SubmitShipPlacementAsync(string sessionId, IEnumerable<ShipPlacement> ships) =>
         _connectionService.SubmitShipPlacementAsync(sessionId, ships);
 
-    public Task FireShotAsync(ShotStrategyType strategy, int originX, int originY, ShotOrientation lineOrientation) =>
+    public Task<FireShotResponse> FireShotAsync(ShotStrategyType strategy, int originX, int originY, ShotOrientation lineOrientation) =>
         _connectionService.FireShotAsync(strategy, originX, originY, lineOrientation);
 
     public Task<bool> MoveShipAsync(int fromX, int fromY, int deltaX, int deltaY) =>
