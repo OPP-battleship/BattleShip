@@ -10,12 +10,12 @@ public class GameSession : IPrototype<GameSession>
     public string PlayerAConnectionId { get; }
     public string PlayerBConnectionId { get; }
 
-    public GridModel GridA { get; }
-    public GridModel GridB { get; }
+    public GridModel GridA { get; private set; }
+    public GridModel GridB { get; private set; }
 
     public string CurrentTurnConnectionId { get; private set; }
 
-    private readonly LevelFactory _levelFactory;
+    private LevelFactory _levelFactory;
     private readonly object _lock = new();
     private static readonly IGameActionValidationHandler<FireShotRequest> FireShotValidationChain =
         GameActionValidationChains.CreateFireShotChain();
@@ -76,42 +76,25 @@ public class GameSession : IPrototype<GameSession>
             _playerAReady = source._playerAReady;
             _playerBReady = source._playerBReady;
             _isGameStarted = source._isGameStarted;
+            _winnerConnectionId = source._winnerConnectionId;
         }
     }
 
-    private GameSession(GameSessionSnapshot snapshot, string playerA, string playerB)
+    private GameSession(string sessionId, string playerA, string playerB, LevelFactory levelFactory)
     {
-        SessionId = snapshot.SessionId;
+        SessionId = sessionId;
         PlayerAConnectionId = playerA;
         PlayerBConnectionId = playerB;
-        _levelFactory = snapshot.LevelId switch
-        {
-            "Level1" => new Level1Factory(),
-            "Level2" => new Level2Factory(),
-            _ => throw new ArgumentException($"Unknown level '{snapshot.LevelId}'.", nameof(snapshot))
-        };
-        GridA = GridModel.FromFlatArray(
-            snapshot.GridA.Select(c => (CellState)c).ToArray(),
-            snapshot.ShotsA.Length == 0 ? null : snapshot.ShotsA,
-            snapshot.PowerUpsA.Length == 0 ? null : snapshot.PowerUpsA,
-            snapshot.ShotAreaUpA,
-            snapshot.ExtraTurnsA,
-            snapshot.FreeShotsA,
-            snapshot.ShipsA,
-            _levelFactory.CreatePowerUp);
-        GridB = GridModel.FromFlatArray(
-            snapshot.GridB.Select(c => (CellState)c).ToArray(),
-            snapshot.ShotsB.Length == 0 ? null : snapshot.ShotsB,
-            snapshot.PowerUpsB.Length == 0 ? null : snapshot.PowerUpsB,
-            snapshot.ShotAreaUpB,
-            snapshot.ExtraTurnsB,
-            snapshot.FreeShotsB,
-            snapshot.ShipsB,
-            _levelFactory.CreatePowerUp);
-        CurrentTurnConnectionId = snapshot.IsPlayerATurn ? playerA : playerB;
-        _playerAReady = snapshot.PlayerAReady;
-        _playerBReady = snapshot.PlayerBReady;
-        _isGameStarted = snapshot.IsGameStarted;
+        _levelFactory = levelFactory;
+        GridA = new GridModel(levelFactory.GetObstacles(BoardLayout.PlayerA), Array.Empty<PowerUp>());
+        GridB = new GridModel(levelFactory.GetObstacles(BoardLayout.PlayerB), Array.Empty<PowerUp>());
+        CurrentTurnConnectionId = playerA;
+    }
+
+    private GameSession(GameSessionMemento memento, string playerA, string playerB)
+        : this(memento.SessionId, playerA, playerB, memento.LevelFactory)
+    {
+        RestoreMemento(memento);
     }
 
     public GameSession Clone() => new(this);
@@ -127,39 +110,63 @@ public class GameSession : IPrototype<GameSession>
         }
     }
 
-    public GameSessionSnapshot ToSnapshot()
+    internal GameSessionMemento CreateMemento()
     {
         lock (_lock)
         {
-            return new GameSessionSnapshot
-            {
-                SessionId = SessionId,
-                LevelId = _levelFactory.LevelId,
-                GridA = GridA.ToFlatArray().Select(c => (int)c).ToArray(),
-                GridB = GridB.ToFlatArray().Select(c => (int)c).ToArray(),
-                ShipsA = GridA.GetShipSnapshots(),
-                ShipsB = GridB.GetShipSnapshots(),
-                ShotsA = GridA.ToShotCodes(),
-                ShotsB = GridB.ToShotCodes(),
-                PowerUpsA = GridA.ToPowerUpCodes(),
-                PowerUpsB = GridB.ToPowerUpCodes(),
-                ShotAreaUpA = GridA.GetPowerUpCounts().ShotAreaUp,
-                ShotAreaUpB = GridB.GetPowerUpCounts().ShotAreaUp,
-                ExtraTurnsA = GridA.GetPowerUpCounts().ExtraTurn,
-                ExtraTurnsB = GridB.GetPowerUpCounts().ExtraTurn,
-                FreeShotsA = GridA.GetPowerUpCounts().FreeShot,
-                FreeShotsB = GridB.GetPowerUpCounts().FreeShot,
-                IsPlayerATurn = CurrentTurnConnectionId == PlayerAConnectionId,
-                PlayerAReady = _playerAReady,
-                PlayerBReady = _playerBReady,
-                IsGameStarted = _isGameStarted,
-                Timestamp = DateTime.UtcNow
-            };
+            return new GameSessionMemento(
+                SessionId,
+                _levelFactory,
+                GridA.Clone(),
+                GridB.Clone(),
+                CurrentTurnConnectionId == PlayerAConnectionId,
+                _playerAReady,
+                _playerBReady,
+                _isGameStarted,
+                _winnerConnectionId);
         }
     }
 
+    internal void RestoreMemento(GameSessionMemento memento)
+    {
+        ArgumentNullException.ThrowIfNull(memento);
+
+        lock (_lock)
+        {
+            memento.RestoreTo(this);
+        }
+    }
+
+    internal void RestoreState(
+        string sessionId,
+        LevelFactory levelFactory,
+        GridModel gridA,
+        GridModel gridB,
+        bool isPlayerATurn,
+        bool playerAReady,
+        bool playerBReady,
+        bool isGameStarted,
+        string? winnerConnectionId)
+    {
+        if (sessionId != SessionId)
+        {
+            throw new InvalidOperationException("A game session can only restore its own memento.");
+        }
+
+        _levelFactory = levelFactory;
+        GridA = gridA;
+        GridB = gridB;
+        CurrentTurnConnectionId = isPlayerATurn ? PlayerAConnectionId : PlayerBConnectionId;
+        _playerAReady = playerAReady;
+        _playerBReady = playerBReady;
+        _isGameStarted = isGameStarted;
+        _winnerConnectionId = winnerConnectionId;
+    }
+
+    public GameSessionSnapshot ToSnapshot() => CreateMemento().ToSnapshot();
+
     public static GameSession FromSnapshot(GameSessionSnapshot snapshot, string playerA, string playerB) =>
-        new(snapshot, playerA, playerB);
+        new(GameSessionMemento.FromSnapshot(snapshot), playerA, playerB);
 
     public string OpponentOf(string connectionId) =>
         connectionId == PlayerAConnectionId ? PlayerBConnectionId : PlayerAConnectionId;

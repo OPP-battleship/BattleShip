@@ -142,7 +142,7 @@ public class GameHub(GameSnapshotStore saves) : Hub
 
         var prototype = session.Clone();
         SessionManager.Instance.Prototypes.Register("saved", prototype);
-        return await saves.SaveAsync(prototype.ToSnapshot());
+        return await saves.SaveMementoAsync(prototype.CreateMemento());
     }
 
     public async Task SubmitShipPlacement(SubmitShipPlacementRequest request)
