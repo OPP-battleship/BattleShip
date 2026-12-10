@@ -7,7 +7,7 @@ public sealed class Level2Factory : LevelFactory
     public override IReadOnlyList<Obstacle> GetObstacles(BoardLayout boardLayout) =>
         PlaceObstacles(
             boardLayout,
-            position => new LargeObstacle(position),
+            CreateIsland,
             position => new LargeObstacle(position),
             position => new WideObstacle(position, (WideObstacleOrientation)Random.Shared.Next(2)));
 
@@ -26,4 +26,12 @@ public sealed class Level2Factory : LevelFactory
             PowerUpType.FreeShot => new FreeShot(position),
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Power-up is not available in Level 2.")
         };
+
+    private static CompositeObstacle CreateIsland(GridPosition position) =>
+        new(
+            position,
+            [
+                new LargeObstacle(position),
+                new SmallObstacle(new GridPosition(position.X + 2, position.Y + 1))
+            ]);
 }
