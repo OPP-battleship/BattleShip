@@ -11,6 +11,12 @@ public sealed class GameSnapshotStore(string saveDirectory)
 {
     public string SaveDirectory { get; } = saveDirectory;
 
+    internal Task<string> SaveMementoAsync(GameSessionMemento memento)
+    {
+        ArgumentNullException.ThrowIfNull(memento);
+        return SaveAsync(memento.ToSnapshot());
+    }
+
     public async Task<string> SaveAsync(GameSessionSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
